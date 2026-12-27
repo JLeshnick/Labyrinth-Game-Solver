@@ -1195,9 +1195,12 @@ function solveCoopStep(board, spareTile, pawnPositions, activePawns, remainingTr
         const slideResult = executeSlideInGrid(tempBoard, tempSpare, type, index, dir);
         const nextSpare = slideResult.newSpare;
 
-        const safety = calculateSafetyScore(tempBoard, nextSpare, step1.endPos, step1.arrowId);
+        const safetyRes = calculateSafetyScore(tempBoard, nextSpare, step1.endPos, step1.arrowId);
+        const algRes = calculateAlgorithmScore(path, safetyRes);
 
-        path.safetyScore = safety;
+        path.safetyScore = safetyRes.safetyScore;
+        path.algorithmScore = algRes.algorithmScore;
+        path.scoreBreakdown = algRes.scoreBreakdown;
       } else {
         path.safetyScore = 100;
       }

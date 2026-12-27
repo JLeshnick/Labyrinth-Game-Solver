@@ -163,3 +163,72 @@ describe("useLabyrinthGame — auto mode", () => {
   });
 });
 
+describe("useLabyrinthGame — resetAllDefaults and executeSolution pawn shifts", () => {
+  it("resetAllDefaults removes the real autosave key", () => {
+    const { result } = renderGame();
+    window.localStorage.setItem("labyrinth_strategist_state", JSON.stringify({ board: [] }));
+    window.localStorage.setItem("labyrinth_autosave", "stale");
+
+    act(() => {
+      result.current.resetAllDefaults();
+    });
+
+    const raw = window.localStorage.getItem("labyrinth_strategist_state");
+    // Reset clears the previous save; the setup autosave then writes the fresh default board.
+    expect(raw).not.toBe(JSON.stringify({ board: [] }));
+    expect(raw).toBeTruthy();
+    const parsed = JSON.parse(raw!);
+    expect(parsed.board?.[0]?.[0]?.id).toBe("fixed_0_0");
+    expect(window.localStorage.getItem("labyrinth_autosave")).toBe("stale");
+  });
+
+  it("handleExecuteSolution shifts and wraps other pawns on the slid row", () => {
+    const { result } = renderGame();
+
+    act(() => {
+      result.current.resetBoardToInitialPresets();
+      result.current.handleRandomizeBoard();
+      result.current.setGameMode("standard");
+    });
+
+    act(() => {
+      result.current.handleStartGame();
+    });
+
+    act(() => {
+      result.current.setPawnPositions({
+        ...result.current.pawnPositions,
+        red: { r: 1, c: 2 },
+        blue: { r: 1, c: 6 },
+      });
+    });
+
+    act(() => {
+      result.current.handleExecuteSolution([
+        {
+          arrowId: "row-1-left",
+          rotation: 0,
+          endPos: { r: 1, c: 4 },
+        },
+      ]);
+    });
+
+    // Spare inserts at col 0 and pushes right: blue at (1,6) wraps to (1,0)
+    expect(result.current.pawnPositions.blue).toEqual({ r: 1, c: 0 });
+    expect(result.current.pawnPositions.red).toEqual({ r: 1, c: 4 });
+  });
+
+  it("switchToNextPawn advances from an explicit pawn after a coop color change", () => {
+    const { result } = renderGame();
+
+    act(() => {
+      result.current.setActivePawn("red");
+    });
+    act(() => {
+      result.current.switchToNextPawn("blue");
+    });
+
+    expect(result.current.activePawn).toBe("green");
+  });
+});
+

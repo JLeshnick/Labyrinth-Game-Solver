@@ -10,6 +10,7 @@ import type {
 import type { SolverCell } from "../lib/solverAdapter";
 import { fromSolverGrid } from "../lib/solverAdapter";
 import { executeSlideInGrid, getReachableCells } from "../solver";
+import { shiftPawnPositions } from "../lib/pawnShift";
 
 export interface PreviewStateResult {
   grid: (TileData | null)[][];
@@ -23,32 +24,7 @@ export function computePreviewPawnPositions(
   arrow: { type: "row" | "col" | string; index: number; dir: string },
   pawnPositions: PawnPositions
 ): PawnPositions {
-  const previewPawnPositions = { ...pawnPositions };
-  Object.entries(pawnPositions).forEach(([color, pos]) => {
-    let nr = pos.r,
-      nc = pos.c;
-    if (arrow.type === "row" && arrow.index === pos.r) {
-      nc =
-        arrow.dir === "left"
-          ? pos.c === 6
-            ? 0
-            : pos.c + 1
-          : pos.c === 0
-          ? 6
-          : pos.c - 1;
-    } else if (arrow.type === "col" && arrow.index === pos.c) {
-      nr =
-        arrow.dir === "top"
-          ? pos.r === 6
-            ? 0
-            : pos.r + 1
-          : pos.r === 0
-          ? 6
-          : pos.r - 1;
-    }
-    previewPawnPositions[color] = { r: nr, c: nc };
-  });
-  return previewPawnPositions;
+  return shiftPawnPositions(pawnPositions, arrow);
 }
 
 export interface UsePreviewStateParams {

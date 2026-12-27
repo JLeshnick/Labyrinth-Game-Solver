@@ -6,6 +6,8 @@ import {
   executeSlideInGrid,
   getReachableCells,
   solveAllHand,
+  solveCoopStep,
+  solveAllHandOrdered,
 } from "./solver";
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
@@ -240,5 +242,69 @@ describe("solveAllHand ranking", () => {
     expect(shallow[0].isFallback).toBeFalsy();
     expect(deep[0].isFallback).toBeFalsy();
     expect(deep[0].length).toBe(shallow[0].length);
+  });
+});
+
+describe("solveCoopStep scoring", () => {
+  function fullyConnectedBoard() {
+    return Array.from({ length: 7 }, (_, r) =>
+      Array.from({ length: 7 }, (_, c) => makeCell(c === 0 ? "T" : "I", 1, r, c))
+    );
+  }
+
+  it("returns numeric safetyScore and algorithmScore (not the safety object)", () => {
+    const board = fullyConnectedBoard();
+    board[0][3].treasure = "map";
+    const spare = { shape: "I", dir: 0, isFixed: false };
+    const pawnPositions = {
+      red: { r: 0, c: 0 },
+      blue: { r: 6, c: 6 },
+      green: { r: 6, c: 0 },
+      yellow: { r: 0, c: 6 },
+    };
+
+    const results = solveCoopStep(
+      board,
+      spare,
+      pawnPositions,
+      ["red"],
+      ["map"],
+      null,
+      3
+    );
+
+    expect(results.length).toBeGreaterThan(0);
+    for (const path of results) {
+      expect(typeof path.safetyScore).toBe("number");
+      expect(Number.isFinite(path.safetyScore)).toBe(true);
+      expect(path.safetyScore).toBeGreaterThanOrEqual(0);
+      expect(path.safetyScore).toBeLessThanOrEqual(100);
+      expect(typeof path.algorithmScore).toBe("number");
+      expect(Number.isFinite(path.algorithmScore)).toBe(true);
+      expect(path.scoreBreakdown).toBeTruthy();
+      expect(path.explanation?.safety).not.toMatch(/\[object Object\]/);
+      expect(path.explanation?.safety).toMatch(/^\d+%/);
+    }
+  });
+});
+
+describe("solveAllHandOrdered", () => {
+  it("returns ranked suggestions for a multi-card hand", () => {
+    const board = Array.from({ length: 7 }, (_, r) =>
+      Array.from({ length: 7 }, (_, c) => makeCell(c === 0 ? "T" : "I", 1, r, c))
+    );
+    board[0][3].treasure = "map";
+    board[0][5].treasure = "book";
+    const spare = { shape: "I", dir: 0, isFixed: false };
+    const results = solveAllHandOrdered(
+      board,
+      spare,
+      { r: 0, c: 0 },
+      ["map", "book"],
+      null,
+      3
+    );
+    expect(results.length).toBeGreaterThan(0);
+    expect(results[0].isFallback).toBeFalsy();
   });
 });
