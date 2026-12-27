@@ -12,6 +12,7 @@ import {
   FlaskConical,
 } from "lucide-react";
 import { playClickSound } from "../../utils/audio";
+import { safeStorageKeys, safeRemoveItem } from "../../utils/safeStorage";
 
 import type { UITheme } from "../../types";
 
@@ -121,8 +122,8 @@ export function SettingsDialog({
   };
 
   const handleResetCache = () => {
-    const keys = Object.keys(localStorage).filter((k) => k.startsWith("labyrinth"));
-    keys.forEach((k) => localStorage.removeItem(k));
+    const keys = safeStorageKeys().filter((k) => k.startsWith("labyrinth"));
+    keys.forEach((k) => safeRemoveItem(k));
     window.location.reload();
   };
 

@@ -148,13 +148,27 @@ describe("useLabyrinthGame — auto mode", () => {
     }
 
     act(() => {
-      result.current.handleExecuteSolution([
-        {
-          arrowId: "row-1-left",
-          rotation: 0,
-          endPos: targetPos,
+      result.current.handleExecuteSolution({
+        steps: [
+          {
+            arrowId: "row-1-left",
+            rotation: 0,
+            endPos: targetPos,
+          },
+        ],
+        safetyScore: 50,
+        algorithmScore: 50,
+        scoreBreakdown: {
+          reachabilityScore: 0,
+          fixedSpaceBonus: 0,
+          tileExitsBonus: 0,
+          wrapPenalty: 0,
+          walkBonus: 0,
+          turnsPenalty: 0,
+          totalScore: 50,
         },
-      ]);
+        isFallback: false,
+      });
     });
 
     expect(result.current.coopObtainedTreasures).toContain(targetTreasureId);
@@ -204,13 +218,27 @@ describe("useLabyrinthGame — resetAllDefaults and executeSolution pawn shifts"
     });
 
     act(() => {
-      result.current.handleExecuteSolution([
-        {
-          arrowId: "row-1-left",
-          rotation: 0,
-          endPos: { r: 1, c: 4 },
+      result.current.handleExecuteSolution({
+        steps: [
+          {
+            arrowId: "row-1-left",
+            rotation: 0,
+            endPos: { r: 1, c: 4 },
+          },
+        ],
+        safetyScore: 50,
+        algorithmScore: 50,
+        scoreBreakdown: {
+          reachabilityScore: 0,
+          fixedSpaceBonus: 0,
+          tileExitsBonus: 0,
+          wrapPenalty: 0,
+          walkBonus: 0,
+          turnsPenalty: 0,
+          totalScore: 50,
         },
-      ]);
+        isFallback: false,
+      });
     });
 
     // Spare inserts at col 0 and pushes right: blue at (1,6) wraps to (1,0)

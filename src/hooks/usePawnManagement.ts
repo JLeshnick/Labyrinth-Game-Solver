@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import { DEFAULT_PAWN_POSITIONS } from "../constants";
 import type { PawnPositions } from "../types";
+import { safeGetItem, safeSetItem } from "../utils/safeStorage";
 
 export type PawnStat = {
   tilesMoved: number;
@@ -25,7 +26,7 @@ export function usePawnManagement() {
   // Active players — stored in localStorage as a preference
   const [activePlayers, setActivePlayers] = useState<string[]>(() => {
     try {
-      const saved = localStorage.getItem("labyrinth_active_players");
+      const saved = safeGetItem("labyrinth_active_players");
       if (!saved) return ["red", "blue", "green", "yellow"];
       const parsed = JSON.parse(saved) as unknown;
       const valid = ["red", "blue", "green", "yellow"];
@@ -40,7 +41,7 @@ export function usePawnManagement() {
   // Sync activePlayers to localStorage; ensure activePawn is in the list
   useEffect(() => {
     try {
-      localStorage.setItem("labyrinth_active_players", JSON.stringify(activePlayers));
+      safeSetItem("labyrinth_active_players", JSON.stringify(activePlayers));
     } catch {
       /* storage full/blocked */
     }

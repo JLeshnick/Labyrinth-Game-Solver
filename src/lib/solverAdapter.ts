@@ -55,7 +55,7 @@ export function toSolverBoard(
         .map(([color]) => color);
 
       if (!tile) {
-        return { r, c, shape: "I", dir: 0, treasure: null, isFixed: false, pawns };
+        return { r, c, shape: "", dir: 0, treasure: null, isFixed: false, pawns };
       }
       return {
         r,
@@ -96,6 +96,10 @@ export function fromSolverGrid(
     for (let c = 0; c < 7; c++) {
       if (prevGrid[r][c]?.isFixed) continue;
       const cell = solverBoard[r][c];
+      if (!cell.shape) {
+        next[r][c] = null;
+        continue;
+      }
       const original = prevGrid[cell.r]?.[cell.c] ?? {
         id: nextTileId(),
         isFixed: false,
@@ -115,13 +119,13 @@ export function fromSolverGrid(
 
 /** Convert a solver spare cell back to a TileData spare. */
 export function fromSolverSpare(
-  solverSpare: Pick<SolverCell, "shape" | "dir" | "treasure">,
+  solverSpare: { shape?: string; dir?: number; treasure?: string | null },
   idBase: string
 ): TileData {
   return {
     id: `spare_${idBase}`,
-    shape: SHAPE_FROM_SOLVER[solverSpare.shape],
-    rotation: DIR_FROM_SOLVER[solverSpare.dir],
+    shape: SHAPE_FROM_SOLVER[solverSpare.shape ?? "I"] ?? "straight",
+    rotation: DIR_FROM_SOLVER[solverSpare.dir ?? 0] ?? 0,
     treasure: TREASURES.find((t) => t.id === solverSpare.treasure),
     isFixed: false,
   };

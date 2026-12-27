@@ -17,6 +17,7 @@ import type {
 import { fromSolverGrid, fromSolverSpare } from "../lib/solverAdapter";
 import { shiftPawnPositions } from "../lib/pawnShift";
 import { AUTOSAVE_KEY } from "./useLabyrinthStorage";
+import { safeRemoveItem } from "../utils/safeStorage";
 import { executeSlideInGrid, isOppositeArrow, getReachableCells } from "../solver";
 import {
   playClickSound,
@@ -147,8 +148,8 @@ export function useLabyrinthGame({
     pawns.setActivePawn("red");
     treasures.setGameMode("standard");
     try {
-      localStorage.removeItem(AUTOSAVE_KEY);
-      localStorage.removeItem("labyrinth_active_players");
+      safeRemoveItem(AUTOSAVE_KEY);
+      safeRemoveItem("labyrinth_active_players");
     } catch {
       /* storage blocked */
     }
@@ -780,8 +781,8 @@ export function useLabyrinthGame({
 
   const handleExecuteSolution = useCallback(
     (path: SolverSolution) => {
-      if (path.length === 0) return;
-      const turn1 = path[0];
+      if (!path.steps || path.steps.length === 0) return;
+      const turn1 = path.steps[0];
       const arrow = SHIFT_ARROWS.find((a) => a.id === turn1.arrowId);
       if (!arrow) return;
       if (!isMuted) playSlideSound();

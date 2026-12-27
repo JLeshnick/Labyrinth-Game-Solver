@@ -12,15 +12,21 @@ function deepClone<T>(obj: T): T {
   return JSON.parse(JSON.stringify(obj));
 }
 
+interface HistoryState {
+  entries: HistoryRecord[];
+  index: number;
+}
+
 export function useLabyrinthHistory(initialState: HistoryRecord | null) {
-  const [history, setHistory] = useState<HistoryRecord[]>(() => {
+  const [historyState, setHistoryState] = useState<HistoryState>(() => {
     if (initialState) {
-      return [deepClone(initialState)];
+      return { entries: [deepClone(initialState)], index: 0 };
     }
-    return [];
+    return { entries: [], index: -1 };
   });
 
-  const [historyIndex, setHistoryIndex] = useState(initialState ? 0 : -1);
+  const history = historyState.entries;
+  const historyIndex = historyState.index;
 
   const historyIndexRef = useRef(historyIndex);
   historyIndexRef.current = historyIndex;
@@ -59,32 +65,31 @@ export function useLabyrinthHistory(initialState: HistoryRecord | null) {
         coopObtainedTreasures,
       });
 
-      setHistory((prev) => {
-        const newHistory = prev.slice(0, historyIndexRef.current + 1);
+      setHistoryState((prev) => {
+        const newHistory = prev.entries.slice(0, prev.index + 1);
         const updated = [...newHistory, record];
         if (updated.length > MAX_HISTORY) {
           const trimmed = updated.slice(updated.length - MAX_HISTORY);
-          setHistoryIndex(trimmed.length - 1);
-          return trimmed;
+          historyIndexRef.current = trimmed.length - 1;
+          return { entries: trimmed, index: trimmed.length - 1 };
         }
-        setHistoryIndex(updated.length - 1);
-        return updated;
+        historyIndexRef.current = updated.length - 1;
+        return { entries: updated, index: updated.length - 1 };
       });
     },
     []
   );
 
   const resetHistory = useCallback((state: HistoryRecord) => {
-    setHistory([deepClone(state)]);
-    setHistoryIndex(0);
+    setHistoryState({ entries: [deepClone(state)], index: 0 });
   }, []);
 
   const undo = useCallback(
     (applyStateCallback: (state: HistoryRecord) => void) => {
       if (historyIndex > 0) {
         const prevIdx = historyIndex - 1;
-        applyStateCallback(history[prevIdx]);
-        setHistoryIndex(prevIdx);
+        applyStateCallback(deepClone(history[prevIdx]));
+        setHistoryState((prev) => ({ ...prev, index: prevIdx }));
         return true;
       }
       return false;
@@ -96,8 +101,8 @@ export function useLabyrinthHistory(initialState: HistoryRecord | null) {
     (applyStateCallback: (state: HistoryRecord) => void) => {
       if (historyIndex < history.length - 1) {
         const nextIdx = historyIndex + 1;
-        applyStateCallback(history[nextIdx]);
-        setHistoryIndex(nextIdx);
+        applyStateCallback(deepClone(history[nextIdx]));
+        setHistoryState((prev) => ({ ...prev, index: nextIdx }));
         return true;
       }
       return false;
@@ -107,17 +112,17 @@ export function useLabyrinthHistory(initialState: HistoryRecord | null) {
 
   const jumpToHistory = useCallback(
     (index: number, applyStateCallback: (state: HistoryRecord) => void) => {
+      if (history.length === 0) return;
       const clamped = Math.max(0, Math.min(index, history.length - 1));
-      applyStateCallback(history[clamped]);
-      setHistoryIndex(clamped);
+      applyStateCallback(deepClone(history[clamped]));
+      setHistoryState((prev) => ({ ...prev, index: clamped }));
       historyIndexRef.current = clamped;
     },
     [history]
   );
 
   const hydrateHistory = useCallback((newHistory: HistoryRecord[], newIndex: number) => {
-    setHistory(newHistory);
-    setHistoryIndex(newIndex);
+    setHistoryState({ entries: newHistory, index: newIndex });
     historyIndexRef.current = newIndex;
   }, []);
 

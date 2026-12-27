@@ -42,6 +42,8 @@ import {
 } from "lucide-react";
 import { ResumeGameDialog } from "./components/modals/ResumeGameDialog";
 import { AUTOSAVE_KEY } from "./hooks/useLabyrinthStorage";
+import { safeGetItem, safeSetItem, isAccentHex } from "./utils/safeStorage";
+import { isHydratableAutosave } from "./lib/savedState";
 import { usePreviewState } from "./hooks/usePreviewState";
 import { cn } from "./lib/utils";
 
@@ -125,17 +127,17 @@ export default function App() {
   }, []);
 
   const [isMuted, setIsMuted] = useState(() => {
-    const saved = localStorage.getItem("labyrinth_audio_muted");
+    const saved = safeGetItem("labyrinth_audio_muted");
     const muted = saved === "false" ? false : true;
     setAudioMuted(muted);
     return muted;
   });
   const [baseTheme, setBaseThemeState] = useState<"dark" | "light">(() => {
-    const saved = localStorage.getItem("labyrinth_theme") ?? "";
+    const saved = safeGetItem("labyrinth_theme") ?? "";
     return saved === "dark" ? "dark" : "light";
   });
   const [uiTheme, setUiThemeState] = useState<"brutalist" | "simplistic">(() => {
-    const saved = localStorage.getItem("labyrinth_ui_theme");
+    const saved = safeGetItem("labyrinth_ui_theme");
     return saved === "simplistic" ? "simplistic" : "brutalist";
   });
   const [boardRotation, setBoardRotation] = useState(0);
@@ -143,29 +145,32 @@ export default function App() {
   const [isScanModalOpen, setIsScanModalOpen] = useState(false);
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
   const [accentColor, setAccentColorState] = useState(
-    () => localStorage.getItem("labyrinth_accent_color") ?? ""
+    () => {
+      const saved = safeGetItem("labyrinth_accent_color") ?? "";
+      return isAccentHex(saved) ? saved : "";
+    }
   );
   const [showStats, setShowStats] = useState(false);
   const [activeDragTile, setActiveDragTile] = useState<TileData | null>(null);
   const [turnPhase, setTurnPhase] = useState<"slide" | "move">("slide");
   const [showOneMoveTargets, setShowOneMoveTargets] = useState(true);
   const [solverDepth, setSolverDepthState] = useState<number>(() => {
-    const saved = parseInt(localStorage.getItem("labyrinth_solver_depth") ?? "");
+    const saved = parseInt(safeGetItem("labyrinth_solver_depth") ?? "");
     return [1, 2, 3, 4, 5].includes(saved) ? saved : DEFAULT_SOLVER_DEPTH;
   });
   const [mobilePanelStop, setMobilePanelStopRaw] = useState<"peek" | "expanded">(
-    () => (localStorage.getItem("labyrinth_mobile_panel") === "peek" ? "peek" : "expanded")
+    () => (safeGetItem("labyrinth_mobile_panel") === "peek" ? "peek" : "expanded")
   );
   const setMobilePanelStop = useCallback((val: "peek" | "expanded" | ((prev: "peek" | "expanded") => "peek" | "expanded")) => {
     setMobilePanelStopRaw((prev) => {
       const next = typeof val === "function" ? val(prev) : val;
-      try { localStorage.setItem("labyrinth_mobile_panel", next); } catch { /* storage full */ }
+      safeSetItem("labyrinth_mobile_panel", next);
       return next;
     });
   }, []);
   const [hasShownSetupHint, setHasShownSetupHint] = useState(false);
   const [showWelcomeGuide, setShowWelcomeGuide] = useState(
-    () => localStorage.getItem("labyrinth_welcome_dismissed") !== "true"
+    () => safeGetItem("labyrinth_welcome_dismissed") !== "true"
   );
   const [isResumeDialogOpen, setIsResumeDialogOpen] = useState(false);
   const [pendingResumeState, setPendingResumeState] = useState<Partial<AppGameState> | null>(null);
@@ -173,10 +178,13 @@ export default function App() {
   // Check for saved game state on boot
   useEffect(() => {
     try {
-      const saved = localStorage.getItem(AUTOSAVE_KEY);
+      const saved = safeGetItem(AUTOSAVE_KEY);
       if (saved) {
-        const parsed = JSON.parse(saved) as Partial<AppGameState>;
-        if (parsed && (parsed.isGameStarted || (parsed.board && parsed.board.some((r) => r.some((c) => c !== null))))) {
+        const parsed = JSON.parse(saved) as unknown;
+        if (
+          isHydratableAutosave(parsed) &&
+          (parsed.isGameStarted || (parsed.board && parsed.board.some((r) => r.some((c) => c !== null))))
+        ) {
           setPendingResumeState(parsed);
           setIsResumeDialogOpen(true);
         }
@@ -186,7 +194,7 @@ export default function App() {
 
   const [is3D, setIs3D] = useState(() => {
     try {
-      return localStorage.getItem("labyrinth_3d") === "true";
+      return safeGetItem("labyrinth_3d") === "true";
     } catch {
       return false;
     }
@@ -196,7 +204,7 @@ export default function App() {
     setIs3D((prev) => {
       const next = !prev;
       try {
-        localStorage.setItem("labyrinth_3d", String(next));
+        safeSetItem("labyrinth_3d", String(next));
       } catch {}
       return next;
     });
@@ -207,19 +215,19 @@ export default function App() {
   const transitionTimeoutRef = useRef<NodeJS.Timeout | null>(null);
 
   const handleHoverHistory = useCallback((idx: number | null) => {
-    setHoveredHistoryIndex((prev) => {
-      if (prev === idx) return prev;
-      
-      setBoardOpacity(0.6);
-      if (transitionTimeoutRef.current) clearTimeout(transitionTimeoutRef.current);
-      
-      transitionTimeoutRef.current = setTimeout(() => {
-        setBoardOpacity(1);
-      }, 150);
-      
-      return idx;
-    });
+    setHoveredHistoryIndex((prev) => (prev === idx ? prev : idx));
   }, []);
+
+  useEffect(() => {
+    setBoardOpacity(0.6);
+    if (transitionTimeoutRef.current) clearTimeout(transitionTimeoutRef.current);
+    transitionTimeoutRef.current = setTimeout(() => {
+      setBoardOpacity(1);
+    }, 150);
+    return () => {
+      if (transitionTimeoutRef.current) clearTimeout(transitionTimeoutRef.current);
+    };
+  }, [hoveredHistoryIndex]);
 
   // ── Autoplay & animation settings ──────────────────────────────────────────────
   const [autoPlayPaused, setAutoPlayPaused] = useState(false);
@@ -254,7 +262,7 @@ export default function App() {
   const setUiTheme = useCallback((theme: "brutalist" | "simplistic") => {
     setUiThemeState(theme);
     try {
-      localStorage.setItem("labyrinth_ui_theme", theme);
+      safeSetItem("labyrinth_ui_theme", theme);
     } catch {
       /* storage full */
     }
@@ -263,7 +271,7 @@ export default function App() {
   useEffect(() => {
     document.documentElement.setAttribute("data-theme", baseTheme);
     try {
-      localStorage.setItem("labyrinth_theme", baseTheme);
+      safeSetItem("labyrinth_theme", baseTheme);
     } catch {
       /* storage full */
     }
@@ -276,7 +284,7 @@ export default function App() {
   const setSolverDepth = useCallback((depth: number) => {
     setSolverDepthState(depth);
     try {
-      localStorage.setItem("labyrinth_solver_depth", String(depth));
+      safeSetItem("labyrinth_solver_depth", String(depth));
     } catch {
       /* storage full */
     }
@@ -284,7 +292,7 @@ export default function App() {
 
   // ── Color Theme ──────────────────────────────────────────────────────────────
   const applyAccentColor = useCallback((hex: string) => {
-    if (!hex) return;
+    if (!isAccentHex(hex)) return;
     const r = parseInt(hex.slice(1, 3), 16);
     const g = parseInt(hex.slice(3, 5), 16);
     const b = parseInt(hex.slice(5, 7), 16);
@@ -299,7 +307,7 @@ export default function App() {
       setAccentColorState(hex);
       applyAccentColor(hex);
       try {
-        localStorage.setItem("labyrinth_accent_color", hex);
+        safeSetItem("labyrinth_accent_color", hex);
       } catch {
         /* storage full */
       }
@@ -319,7 +327,7 @@ export default function App() {
     setIsMuted(next);
     setAudioMuted(next);
     try {
-      localStorage.setItem("labyrinth_audio_muted", String(next));
+      safeSetItem("labyrinth_audio_muted", String(next));
     } catch {
       /* storage full */
     }
@@ -344,6 +352,7 @@ export default function App() {
   const {
     solutions,
     hoveredSolution,
+    hoveredSolutionSteps,
     handleSetHoveredSolution,
     lockedScoreBreakdownSolution,
     setLockedScoreBreakdownSolution,
@@ -630,7 +639,7 @@ export default function App() {
     activePawn: game.activePawn,
     playerActiveTargets: game.playerActiveTargets,
     turnPhase,
-    hoveredSolution,
+    hoveredSolution: hoveredSolutionSteps,
     stagedArrow,
     stagedRotation,
     hoveredHistoryIndex,
@@ -683,9 +692,9 @@ export default function App() {
 
         const uniqueEmptyCoords = new Set<string>();
         for (const sol of emptySols) {
-          if (sol[0] && sol[0].targetCoord) {
-            if (sol[0].targetCoord.r === pawnPos.r && sol[0].targetCoord.c === pawnPos.c) continue;
-            uniqueEmptyCoords.add(`${sol[0].targetCoord.r},${sol[0].targetCoord.c}`);
+          if (sol.steps[0] && sol.steps[0].targetCoord) {
+            if (sol.steps[0].targetCoord.r === pawnPos.r && sol.steps[0].targetCoord.c === pawnPos.c) continue;
+            uniqueEmptyCoords.add(`${sol.steps[0].targetCoord.r},${sol.steps[0].targetCoord.c}`);
           }
         }
 
@@ -874,7 +883,7 @@ export default function App() {
               {(() => {
                 const activeHoveredSolution = hoveredSolution || lockedScoreBreakdownSolution;
                 const overlaySuggestedPath: { r: number; c: number; pawnColor?: string }[] | null = activeHoveredSolution 
-                  ? activeHoveredSolution[0]?.pawnPath ? [...activeHoveredSolution[0].pawnPath] : []
+                  ? activeHoveredSolution.steps[0]?.pawnPath ? [...activeHoveredSolution.steps[0].pawnPath] : []
                   : effectivePreview?.pawnPath ? [...effectivePreview.pawnPath] : null;
                 if (overlaySuggestedPath && overlaySuggestedPath.length > 0) {
                   if (activeHoveredSolution) {
@@ -908,7 +917,7 @@ export default function App() {
                       isStaticHoveredPath={!!effectivePreview && !activeHoveredSolution}
                       hoveredSolutionArrow={
                         activeHoveredSolution
-                          ? activeHoveredSolution[0]?.arrowId || null
+                          ? activeHoveredSolution.steps[0]?.arrowId || null
                           : stagedArrow || null
                       }
                       boardRotation={boardRotation}

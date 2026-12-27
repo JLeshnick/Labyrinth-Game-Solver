@@ -203,12 +203,12 @@ describe("solveAllHand ranking", () => {
   it("surfaces a direct 1-turn solution before fallback suggestions", () => {
     const board = fullyConnectedBoard();
     board[0][3].treasure = "map";
-    const spare = { shape: "I", dir: 0, isFixed: false };
+    const spare = { shape: "I", dir: 0, isFixed: false, treasure: null };
     const results = solveAllHand(board, spare, { r: 0, c: 0 }, ["map"], null, 3);
 
     expect(results.length).toBeGreaterThan(0);
     expect(results[0].isFallback).toBeFalsy();
-    expect(results[0].length).toBe(1);
+    expect(results[0].steps.length).toBe(1);
 
     const firstFallbackIndex = results.findIndex((r) => r.isFallback);
     if (firstFallbackIndex !== -1) {
@@ -221,12 +221,12 @@ describe("solveAllHand ranking", () => {
       Array.from({ length: 7 }, (_, c) => makeCell("I", 0, r, c))
     );
     board[3][5].treasure = "map";
-    const spare = { shape: "I", dir: 0, isFixed: false };
+    const spare = { shape: "I", dir: 0, isFixed: false, treasure: null };
     const results = solveAllHand(board, spare, { r: 0, c: 0 }, ["map"], null, 1);
 
     expect(results.length).toBeGreaterThan(0);
     expect(results.every((r) => r.isFallback)).toBe(true);
-    const distances = results.map((r) => r[r.length - 1].minDistance);
+    const distances = results.map((r) => r.steps[r.steps.length - 1].minDistance ?? 0);
     const sorted = [...distances].sort((a, b) => a - b);
     expect(distances).toEqual(sorted);
   });
@@ -234,14 +234,14 @@ describe("solveAllHand ranking", () => {
   it("widening the search depth cannot degrade the best 1-turn solution", () => {
     const board = fullyConnectedBoard();
     board[0][3].treasure = "map";
-    const spare = { shape: "I", dir: 0, isFixed: false };
+    const spare = { shape: "I", dir: 0, isFixed: false, treasure: null };
 
     const shallow = solveAllHand(board, spare, { r: 0, c: 0 }, ["map"], null, 1);
     const deep = solveAllHand(board, spare, { r: 0, c: 0 }, ["map"], null, 3);
 
     expect(shallow[0].isFallback).toBeFalsy();
     expect(deep[0].isFallback).toBeFalsy();
-    expect(deep[0].length).toBe(shallow[0].length);
+    expect(deep[0].steps.length).toBe(shallow[0].steps.length);
   });
 });
 
@@ -255,7 +255,7 @@ describe("solveCoopStep scoring", () => {
   it("returns numeric safetyScore and algorithmScore (not the safety object)", () => {
     const board = fullyConnectedBoard();
     board[0][3].treasure = "map";
-    const spare = { shape: "I", dir: 0, isFixed: false };
+    const spare = { shape: "I", dir: 0, isFixed: false, treasure: null };
     const pawnPositions = {
       red: { r: 0, c: 0 },
       blue: { r: 6, c: 6 },
@@ -295,7 +295,7 @@ describe("solveAllHandOrdered", () => {
     );
     board[0][3].treasure = "map";
     board[0][5].treasure = "book";
-    const spare = { shape: "I", dir: 0, isFixed: false };
+    const spare = { shape: "I", dir: 0, isFixed: false, treasure: null };
     const results = solveAllHandOrdered(
       board,
       spare,

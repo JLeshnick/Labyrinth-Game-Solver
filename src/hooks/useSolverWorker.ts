@@ -56,6 +56,8 @@ export function useSolverWorker({
       ? solutions[hoveredSolutionIndex]
       : null;
 
+  const hoveredSolutionSteps = hoveredSolution?.steps ?? null;
+
   const handleSetHoveredSolution = useCallback(
     (sol: SolverSolution | null) => {
       if (sol === null) {
@@ -81,7 +83,7 @@ export function useSolverWorker({
   // Web Worker lifecycle
   useEffect(() => {
     try {
-      workerRef.current = new Worker(new URL("../solver.worker.js", import.meta.url), {
+      workerRef.current = new Worker(new URL("../solver.worker.ts", import.meta.url), {
         type: "module",
       });
       workerRef.current.onmessage = (e) => {
@@ -123,6 +125,8 @@ export function useSolverWorker({
   const spareId = spareTile.id;
   const spareShape = spareTile.shape;
   const spareTreasureId = spareTile.treasure?.id ?? null;
+  const spareTileRef = useRef(spareTile);
+  spareTileRef.current = spareTile;
 
   // Solver re-run on board/pawn/hand changes. Spare rotation is omitted because
   // the solver already searches every legal rotation of the spare tile.
@@ -169,7 +173,7 @@ export function useSolverWorker({
     setHoveredSolutionIndex(null);
 
     const solverBoard = getSolverFormattedBoard(grid, pawnPositions);
-    const solverSpare = getSolverFormattedSpare(spareTile);
+    const solverSpare = getSolverFormattedSpare(spareTileRef.current);
 
     let isCoopSolve = isCoop;
     let coopTarget = null;
@@ -224,6 +228,7 @@ export function useSolverWorker({
   return {
     solutions,
     hoveredSolution,
+    hoveredSolutionSteps,
     hoveredSolutionIndex,
     setHoveredSolutionIndex,
     handleSetHoveredSolution,
