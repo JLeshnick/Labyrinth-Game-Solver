@@ -425,8 +425,8 @@ export const Board: React.FC<BoardProps> = ({
  
             // Calculate math breakdown badges if a solution score pill is hovered/active
             let cellScoreBadges: { text: string; type: "positive" | "negative" | "neutral" }[] | undefined = undefined;
-            if (scoreBreakdownSolution && scoreBreakdownSolution.length > 0) {
-              const breakdown = (scoreBreakdownSolution.scoreBreakdown || {}) as Record<string, number>;
+            if (scoreBreakdownSolution && scoreBreakdownSolution.steps.length > 0) {
+              const breakdown = (scoreBreakdownSolution.scoreBreakdown || {}) as unknown as Record<string, number>;
               const reach = breakdown.reachabilityScore ?? 0;
               const fixedBonus = breakdown.fixedSpaceBonus ?? 0;
               const exitsBonus = breakdown.tileExitsBonus ?? 0;
@@ -434,9 +434,9 @@ export const Board: React.FC<BoardProps> = ({
               const wrapPenalty = breakdown.wrapPenalty ?? 0;
               const turnsPenalty = breakdown.turnsPenalty ?? 0;
               
-              const lastTurn = scoreBreakdownSolution[scoreBreakdownSolution.length - 1];
+              const lastTurn = scoreBreakdownSolution.steps[scoreBreakdownSolution.steps.length - 1];
               const finalLandingPos = lastTurn?.pawnPath ? lastTurn.pawnPath[lastTurn.pawnPath.length - 1] : null;
-              const startPos = scoreBreakdownSolution[0]?.pawnPath ? scoreBreakdownSolution[0].pawnPath[0] : null;
+              const startPos = scoreBreakdownSolution.steps[0]?.pawnPath ? scoreBreakdownSolution.steps[0].pawnPath[0] : null;
               
               // Find the middle of the path for walk bonus
               const pathLength = lastTurn?.pawnPath ? lastTurn.pawnPath.length : 0;
@@ -456,10 +456,10 @@ export const Board: React.FC<BoardProps> = ({
 
               // 3. Turns penalty on intermediate turns (or start pos if none)
               if (turnsPenalty > 0) {
-                if (scoreBreakdownSolution.length > 1) {
+                if (scoreBreakdownSolution.steps.length > 1) {
                   // Put a turns penalty badge on the intermediate landings
-                  for (let i = 0; i < scoreBreakdownSolution.length - 1; i++) {
-                    const step = scoreBreakdownSolution[i];
+                  for (let i = 0; i < scoreBreakdownSolution.steps.length - 1; i++) {
+                    const step = scoreBreakdownSolution.steps[i];
                     const intermediatePos = step?.pawnPath ? step.pawnPath[step.pawnPath.length - 1] : null;
                     if (intermediatePos && intermediatePos.r === r && intermediatePos.c === c) {
                       cellScoreBadges.push({ text: `-15 Extra Turns Penalty`, type: "negative" });

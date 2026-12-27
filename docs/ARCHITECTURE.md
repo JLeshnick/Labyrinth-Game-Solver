@@ -12,8 +12,8 @@ graph TD
     MainLayout --> CentralHero[Board.tsx & Tile.tsx]
     MainLayout --> RightSidebar[Solver Panel Widget]
     
-    App --> Worker[src/solver.worker.js]
-    Worker --> Pathfinder[src/solver.js - BFS Engine]
+    App --> Worker[src/solver.worker.ts]
+    Worker --> Pathfinder[src/solver.ts - BFS Engine]
     
     App --> HistoryHook[useLabyrinthHistory.ts]
     App --> StorageHook[useLabyrinthStorage.ts]
@@ -36,15 +36,15 @@ src/
 ├── lib/                # Adapters, utilities, and helper code
 ├── utils/              # Base services (e.g. Synthesized Audio system)
 ├── types.ts            # Common type interfaces
-├── solver.js           # Core BFS search calculations
-├── solver.worker.js    # Off-thread Web Worker wrapper
+├── solver.ts           # Core BFS search calculations
+├── solver.worker.ts    # Off-thread Web Worker wrapper
 └── main.tsx            # App render mounting
 ```
 
 ## System Modules
 
 ### 1. Web Worker Pipeline
-Complex pathfinder searches run inside `solver.worker.js` (Web Worker).
+Complex pathfinder searches run inside `solver.worker.ts` (Web Worker).
 - **Communication Protocol**: JSON messages containing the serialized 7x7 board state, players' current target coordinates, active pawn color, and search depth parameters (`maxTurns`).
 - **Response**: The solver returns a sorted list of best moves, each featuring path coordinates (`pawnPath`), arrow directions, and explanations.
 

@@ -46,11 +46,19 @@ export function useSolverWorker({
   const [lockedScoreBreakdownSolution, setLockedScoreBreakdownSolution] = useState<SolverSolution | null>(null);
   const [isLoadingSolutions, setIsLoadingSolutions] = useState(false);
   const workerRef = useRef<Worker | null>(null);
+  const latestRequestIdRef = useRef(0);
+  const showToastRef = useRef(showToast);
+  useEffect(() => {
+    showToastRef.current = showToast;
+  }, [showToast]);
+  const [workerReady, setWorkerReady] = useState(false);
 
   const hoveredSolution =
     hoveredSolutionIndex !== null && solutions && hoveredSolutionIndex < solutions.length
       ? solutions[hoveredSolutionIndex]
       : null;
+
+  const hoveredSolutionSteps = hoveredSolution?.steps ?? null;
 
   const handleSetHoveredSolution = useCallback(
     (sol: SolverSolution | null) => {
@@ -67,47 +75,69 @@ export function useSolverWorker({
   );
 
   const clearSolutions = useCallback(() => {
+    latestRequestIdRef.current += 1;
     setSolutions([]);
     setHoveredSolutionIndex(null);
     setLockedScoreBreakdownSolution(null);
+    setIsLoadingSolutions(false);
   }, []);
 
   // Web Worker lifecycle
   useEffect(() => {
     try {
-      workerRef.current = new Worker(new URL("../solver.worker.js", import.meta.url), {
+      workerRef.current = new Worker(new URL("../solver.worker.ts", import.meta.url), {
         type: "module",
       });
       workerRef.current.onmessage = (e) => {
-        const { success, solutions: computed, error } = e.data as {
+        const { success, solutions: computed, error, requestId } = e.data as {
           success: boolean;
           solutions: SolverSolution[];
           error: string;
+          requestId?: number;
         };
+        if (requestId !== undefined && requestId !== latestRequestIdRef.current) {
+          return;
+        }
         if (success) {
           setSolutions(computed || []);
           setHoveredSolutionIndex(0);
         } else {
           console.error("Worker solver failed:", error);
-          showToast("Solver error — try adjusting targets or reducing max turns.");
+          showToastRef.current("Solver error — try adjusting targets or reducing max turns.");
         }
         setIsLoadingSolutions(false);
       };
       workerRef.current.onerror = (e) => {
         console.error("Worker crashed:", e);
-        showToast("Solver worker crashed. Reload to retry.");
+        showToastRef.current("Solver worker crashed. Reload to retry.");
         setIsLoadingSolutions(false);
       };
+      setWorkerReady(true);
     } catch (err) {
       console.warn("Failed to instantiate Web Worker solver.", err);
     }
 
-    return () => workerRef.current?.terminate();
-  }, [showToast]);
+    return () => {
+      workerRef.current?.terminate();
+      workerRef.current = null;
+      setWorkerReady(false);
+    };
+  }, []);
 
-  // Solver re-run on board/pawn/hand changes
+  const spareId = spareTile.id;
+  const spareShape = spareTile.shape;
+  const spareTreasureId = spareTile.treasure?.id ?? null;
+  const spareTileRef = useRef(spareTile);
   useEffect(() => {
-    if (!isGameStarted || grid.length === 0 || !workerRef.current) return;
+    spareTileRef.current = spareTile;
+  }, [spareTile]);
+
+  // Solver re-run on board/pawn/hand changes. Spare rotation is omitted because
+  // the solver already searches every legal rotation of the spare tile.
+  useEffect(() => {
+    const requestId = ++latestRequestIdRef.current;
+
+    if (!isGameStarted || grid.length === 0 || !workerRef.current || !workerReady) return;
     const isCoop = gameMode === "coop" || gameMode === "auto";
 
     if (isCoop && remainingCoopTreasures.length === 0) {
@@ -133,10 +163,12 @@ export function useSolverWorker({
 
     if (!isCoop && (!currentPawnCoord || handCards.length === 0)) {
       setSolutions([]);
+      setIsLoadingSolutions(false);
       return;
     }
     if (isCoop && !currentPawnCoord) {
       setSolutions([]);
+      setIsLoadingSolutions(false);
       return;
     }
 
@@ -145,7 +177,7 @@ export function useSolverWorker({
     setHoveredSolutionIndex(null);
 
     const solverBoard = getSolverFormattedBoard(grid, pawnPositions);
-    const solverSpare = getSolverFormattedSpare(spareTile);
+    const solverSpare = getSolverFormattedSpare(spareTileRef.current);
 
     let isCoopSolve = isCoop;
     let coopTarget = null;
@@ -163,6 +195,7 @@ export function useSolverWorker({
     const coopActivePawns = [activePawn];
 
     workerRef.current.postMessage({
+      requestId,
       board: solverBoard,
       spareTile: solverSpare,
       pawnPos: currentPawnCoord,
@@ -176,7 +209,9 @@ export function useSolverWorker({
     });
   }, [
     grid,
-    spareTile,
+    spareId,
+    spareShape,
+    spareTreasureId,
     activePawn,
     playerHands,
     playerActiveTargets,
@@ -191,11 +226,13 @@ export function useSolverWorker({
     activePlayers,
     remainingCoopTreasures,
     switchToNextPawn,
+    workerReady,
   ]);
 
   return {
     solutions,
     hoveredSolution,
+    hoveredSolutionSteps,
     hoveredSolutionIndex,
     setHoveredSolutionIndex,
     handleSetHoveredSolution,

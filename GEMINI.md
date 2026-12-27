@@ -26,7 +26,7 @@ This file outlines the official Ravensburger Labyrinth board rules, coordinate s
 
 ## Solver Formatting & Translation
 
-The legacy solver engine (`solver.js` / `solver.worker.js`) expects data representations different from our React frontend:
+The solver engine (`solver.ts` / `solver.worker.ts`) expects data representations different from our React frontend:
 
 ### 1. Shape Representation
 - **React Frontend**: `'straight'`, `'corner'`, `'t-junction'`

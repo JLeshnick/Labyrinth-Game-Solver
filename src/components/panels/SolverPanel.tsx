@@ -436,7 +436,7 @@ export function SolverPanel({
                 {visibleSolutions.map((sol, index) => {
                   const isFallback = sol.isFallback;
                   let walkDist = 0;
-                  for (const step of sol) {
+                  for (const step of sol.steps) {
                     if (step.pawnPath) walkDist += step.pawnPath.length - 1;
                   }
                   const algScoreValue = sol.algorithmScore !== undefined ? Math.round(sol.algorithmScore) : (sol.safetyScore !== undefined ? Math.round(sol.safetyScore) : null);
@@ -481,9 +481,9 @@ export function SolverPanel({
                               "px-1.5 py-0.5 text-stone-950 text-[10px] font-black flex items-center leading-none whitespace-nowrap",
                               isSimplistic ? "rounded-md bg-amber-400 border border-amber-500/30 shadow-xs" : "rounded-lg bg-amber-400 border-2 border-stone-950 shadow-[1px_1px_0_0_#000000]"
                             )}>
-                              Fallback ({sol.length}t)
+                              Fallback ({sol.steps.length}t)
                             </span>
-                          ) : sol.length === 1 ? (
+                          ) : sol.steps.length === 1 ? (
                             <span className={cn(
                               "px-1.5 py-0.5 text-stone-950 text-[10px] font-black flex items-center leading-none whitespace-nowrap",
                               isSimplistic ? "rounded-md bg-emerald-400 border border-emerald-500/30 shadow-xs" : "rounded-lg bg-emerald-400 border-2 border-stone-950 shadow-[1px_1px_0_0_#000000]"
@@ -495,7 +495,7 @@ export function SolverPanel({
                               "px-1.5 py-0.5 text-stone-950 text-[10px] font-black flex items-center leading-none whitespace-nowrap",
                               isSimplistic ? "rounded-md bg-blue-400 border border-blue-500/30 shadow-xs" : "rounded-lg bg-blue-400 border-2 border-stone-950 shadow-[1px_1px_0_0_#000000]"
                             )}>
-                              Multi ({sol.length} turns)
+                              Multi ({sol.steps.length} turns)
                             </span>
                           )}
                           <span className={cn(

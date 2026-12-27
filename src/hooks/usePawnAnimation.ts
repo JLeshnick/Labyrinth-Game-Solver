@@ -29,11 +29,11 @@ export function usePawnAnimation({
 
   const handleExecuteSolutionWithAnimation = useCallback(
     (path: SolverSolution, onComplete?: () => void) => {
-      if (!path || path.length === 0) {
+      if (!path || !path.steps || path.steps.length === 0) {
         onComplete?.();
         return;
       }
-      const turn1 = path[0];
+      const turn1 = path.steps[0];
       const pawnColor = path.pawnColor ?? activePawn;
       const fromPos = pawnPositions[pawnColor];
       const fullPath: { r: number; c: number }[] = turn1?.pawnPath || (fromPos ? [fromPos, turn1.endPos] : []);

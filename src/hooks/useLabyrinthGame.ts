@@ -11,11 +11,13 @@ import type {
   TileData,
   Rotation,
   Shape,
-  PawnPositions,
   AppGameState,
   SolverSolution,
 } from "../types";
 import { fromSolverGrid, fromSolverSpare } from "../lib/solverAdapter";
+import { shiftPawnPositions } from "../lib/pawnShift";
+import { AUTOSAVE_KEY } from "./useLabyrinthStorage";
+import { safeRemoveItem } from "../utils/safeStorage";
 import { executeSlideInGrid, isOppositeArrow, getReachableCells } from "../solver";
 import {
   playClickSound,
@@ -146,8 +148,8 @@ export function useLabyrinthGame({
     pawns.setActivePawn("red");
     treasures.setGameMode("standard");
     try {
-      localStorage.removeItem("labyrinth_autosave");
-      localStorage.removeItem("labyrinth_active_players");
+      safeRemoveItem(AUTOSAVE_KEY);
+      safeRemoveItem("labyrinth_active_players");
     } catch {
       /* storage blocked */
     }
@@ -388,34 +390,10 @@ export function useLabyrinthGame({
 
       const nextGrid = fromSolverGrid(board.grid, solverBoard, board.nextTileId);
       const nextSpare = fromSolverSpare(newSpare, String(Date.now()));
-      const nextPositions: PawnPositions = { ...pawns.pawnPositions };
-
-      Object.entries(pawns.pawnPositions).forEach(([color, pos]) => {
-        let nr = pos.r,
-          nc = pos.c;
-        if (arrow.type === "row" && arrow.index === pos.r) {
-          nc =
-            arrow.dir === "left"
-              ? pos.c === 6
-                ? 0
-                : pos.c + 1
-              : pos.c === 0
-              ? 6
-              : pos.c - 1;
-        } else if (arrow.type === "col" && arrow.index === pos.c) {
-          nr =
-            arrow.dir === "top"
-              ? pos.r === 6
-                ? 0
-                : pos.r + 1
-              : pos.r === 0
-              ? 6
-              : pos.r - 1;
-        }
-        nextPositions[color] = { r: nr, c: nc };
-      });
+      const nextPositions = shiftPawnPositions(pawns.pawnPositions, arrow);
 
       pawns.setPawnPositions(nextPositions);
+      pawns.trackPawnShift(pawns.activePawn);
       board.setGrid(nextGrid);
       board.setSpareTile(nextSpare);
       board.setLastShiftArrowId(arrowId);
@@ -562,9 +540,9 @@ export function useLabyrinthGame({
           : `${pawns.activePawn[0].toUpperCase()}${pawns.activePawn.slice(1)} → (${r},${c})`;
 
         let nextPawn = pawns.activePawn;
-        if (treasures.gameMode === "coop" || treasures.gameMode === "auto" || !claimed) {
+        {
           const currentIndex = pawns.activePlayers.indexOf(pawns.activePawn);
-          nextPawn = pawns.activePlayers[(currentIndex + 1) % pawns.activePlayers.length] || pawns.activePawn;
+          nextPawn = pawns.activePlayers[(currentIndex + 1) % Math.max(pawns.activePlayers.length, 1)] || pawns.activePawn;
         }
 
         pushStateToHistory(
@@ -601,9 +579,7 @@ export function useLabyrinthGame({
           coopObtainedTreasures: nextObtainedCoop,
         });
 
-        if (treasures.gameMode === "coop" || treasures.gameMode === "auto" || !claimed) {
-          pawns.switchToNextPawn();
-        }
+        pawns.switchToNextPawn();
       } else {
         if (pawns.customTargetCoords && pawns.customTargetCoords.r === r && pawns.customTargetCoords.c === c) {
           pawns.setCustomTargetCoords(null);
@@ -805,8 +781,8 @@ export function useLabyrinthGame({
 
   const handleExecuteSolution = useCallback(
     (path: SolverSolution) => {
-      if (path.length === 0) return;
-      const turn1 = path[0];
+      if (!path.steps || path.steps.length === 0) return;
+      const turn1 = path.steps[0];
       const arrow = SHIFT_ARROWS.find((a) => a.id === turn1.arrowId);
       if (!arrow) return;
       if (!isMuted) playSlideSound();
@@ -828,10 +804,8 @@ export function useLabyrinthGame({
 
       const nextGrid = fromSolverGrid(board.grid, solverBoard, board.nextTileId);
       const nextSpare = fromSolverSpare(newSpare, String(Date.now()));
-      const nextPositions: PawnPositions = {
-        ...pawns.pawnPositions,
-        [pawnToMove]: { r: turn1.endPos.r, c: turn1.endPos.c },
-      };
+      const nextPositions = shiftPawnPositions(pawns.pawnPositions, arrow);
+      nextPositions[pawnToMove] = { r: turn1.endPos.r, c: turn1.endPos.c };
 
       board.setGrid(nextGrid);
       board.setSpareTile(nextSpare);
@@ -841,6 +815,7 @@ export function useLabyrinthGame({
       pawns.totalShiftsRef.current += 1;
       pawns.setTotalShifts((n) => n + 1);
       pawns.trackPawnMove(pawnToMove, 1);
+      pawns.trackPawnShift(pawnToMove);
 
       const landedTreasure = nextGrid[turn1.endPos.r][turn1.endPos.c]?.treasure;
       let nextPlayerHands = treasures.playerHands;
@@ -951,7 +926,7 @@ export function useLabyrinthGame({
         coopObtainedTreasures: nextObtainedCoop,
       });
 
-      pawns.switchToNextPawn();
+      pawns.switchToNextPawn(pawnToMove);
     },
     [
       isMuted,

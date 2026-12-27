@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import { DEFAULT_PAWN_POSITIONS } from "../constants";
 import type { PawnPositions } from "../types";
+import { safeGetItem, safeSetItem } from "../utils/safeStorage";
 
 export type PawnStat = {
   tilesMoved: number;
@@ -25,8 +26,13 @@ export function usePawnManagement() {
   // Active players — stored in localStorage as a preference
   const [activePlayers, setActivePlayers] = useState<string[]>(() => {
     try {
-      const saved = localStorage.getItem("labyrinth_active_players");
-      return saved ? (JSON.parse(saved) as string[]) : ["red", "blue", "green", "yellow"];
+      const saved = safeGetItem("labyrinth_active_players");
+      if (!saved) return ["red", "blue", "green", "yellow"];
+      const parsed = JSON.parse(saved) as unknown;
+      const valid = ["red", "blue", "green", "yellow"];
+      if (!Array.isArray(parsed)) return ["red", "blue", "green", "yellow"];
+      const filtered = parsed.filter((p): p is string => typeof p === "string" && valid.includes(p));
+      return filtered.length > 0 ? filtered : ["red", "blue", "green", "yellow"];
     } catch {
       return ["red", "blue", "green", "yellow"];
     }
@@ -35,7 +41,7 @@ export function usePawnManagement() {
   // Sync activePlayers to localStorage; ensure activePawn is in the list
   useEffect(() => {
     try {
-      localStorage.setItem("labyrinth_active_players", JSON.stringify(activePlayers));
+      safeSetItem("labyrinth_active_players", JSON.stringify(activePlayers));
     } catch {
       /* storage full/blocked */
     }
@@ -60,6 +66,22 @@ export function usePawnManagement() {
     });
   }, []);
 
+  const trackPawnShift = useCallback((pawnColor: string) => {
+    setPawnStats((prev) => {
+      const current =
+        prev[pawnColor] ?? {
+          tilesMoved: 0,
+          shiftsUsed: 0,
+          treasuresFound: 0,
+          totalTargets: 0,
+        };
+      return {
+        ...prev,
+        [pawnColor]: { ...current, shiftsUsed: current.shiftsUsed + 1 },
+      };
+    });
+  }, []);
+
   const trackPawnTreasure = useCallback((pawnColor: string) => {
     setPawnStats((prev) => {
       const current =
@@ -79,12 +101,16 @@ export function usePawnManagement() {
     });
   }, []);
 
-  const switchToNextPawn = useCallback(() => {
-    const currentIndex = activePlayers.indexOf(activePawn);
-    const nextPawn = activePlayers[(currentIndex + 1) % activePlayers.length];
-    if (nextPawn) setActivePawn(nextPawn);
+  const switchToNextPawn = useCallback((fromPawn?: string) => {
+    if (activePlayers.length === 0) return;
+    setActivePawn((prev) => {
+      const current = fromPawn ?? prev;
+      const currentIndex = activePlayers.indexOf(current);
+      const idx = currentIndex === -1 ? 0 : currentIndex;
+      return activePlayers[(idx + 1) % activePlayers.length] || prev;
+    });
     setCustomTargetCoords(null);
-  }, [activePawn, activePlayers]);
+  }, [activePlayers]);
 
   const resetPawnState = useCallback(() => {
     setPawnPositions(DEFAULT_PAWN_POSITIONS);
@@ -109,6 +135,7 @@ export function usePawnManagement() {
     totalShifts,
     setTotalShifts,
     trackPawnMove,
+    trackPawnShift,
     trackPawnTreasure,
     switchToNextPawn,
     resetPawnState,

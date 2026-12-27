@@ -4,15 +4,53 @@
  * board state shifts, BFS reachability, and multi-turn optimization.
  */
 
+import type { ScoreBreakdown, SolverSolution, SolverSolutionStep } from "./types";
+import { TREASURE_SHORT_NAMES } from "./constants";
+
+export interface SolverTile {
+  r?: number;
+  c?: number;
+  shape: string;
+  dir: number;
+  treasure?: string | null;
+  isFixed?: boolean;
+  pawns?: string[];
+}
+
+export type SolverBoard = SolverTile[][];
+
+interface Coord {
+  r: number;
+  c: number;
+}
+
+type PathStep = SolverSolutionStep & {
+  startPos?: Coord;
+  minDistance?: number;
+  reachableCount?: number;
+  isFallback?: boolean;
+  targetCoord?: Coord;
+};
+
+type InternalPath = PathStep[] & {
+  cardId?: string;
+  pawnColor?: string;
+  isFallback?: boolean;
+  safetyScore?: number;
+  algorithmScore?: number;
+  scoreBreakdown?: ScoreBreakdown;
+  explanation?: { slide: string; walk: string; safety: string };
+};
+
 // Directions: 0 = North, 1 = East, 2 = South, 3 = West
-const DIRECTIONS = {
+export const DIRECTIONS = {
   NORTH: 0,
   EAST: 1,
   SOUTH: 2,
   WEST: 3
 };
 
-const DELTAS = [
+export const DELTAS = [
   { r: -1, c: 0 }, // 0: North
   { r: 0, c: 1 },  // 1: East
   { r: 1, c: 0 },  // 2: South
@@ -25,7 +63,11 @@ const DELTAS = [
  * @param {number} dir - rotation index (0 = 0°, 1 = 90°, 2 = 180°, 3 = 270°)
  * @returns {number[]} array of open directions (0-3)
  */
-function getOpenDirections(shape, dir) {
+function spareRotationCount(spareTile: SolverTile) {
+  return spareTile && spareTile.shape === 'I' ? 2 : 4;
+}
+
+export function getOpenDirections(shape: string, dir: number) {
   if (shape === 'I') {
     // Default vertical (connects North & South)
     return [(0 + dir) % 4, (2 + dir) % 4];
@@ -42,7 +84,7 @@ function getOpenDirections(shape, dir) {
 /**
  * Checks if a connection exists from cell (r1, c1) to cell (r2, c2).
  */
-function areConnected(board, r1, c1, r2, c2) {
+export function areConnected(board: SolverBoard, r1: number, c1: number, r2: number, c2: number) {
   // Bound check
   if (r1 < 0 || r1 >= 7 || c1 < 0 || c1 >= 7 || r2 < 0 || r2 >= 7 || c2 < 0 || c2 >= 7) {
     return false;
@@ -61,7 +103,7 @@ function areConnected(board, r1, c1, r2, c2) {
   if (!tileA || !tileB) return false;
   
   // Get movement direction from A to B
-  let d;
+  let d = 0;
   if (dr === -1 && dc === 0) d = DIRECTIONS.NORTH;
   else if (dr === 0 && dc === 1) d = DIRECTIONS.EAST;
   else if (dr === 1 && dc === 0) d = DIRECTIONS.SOUTH;
@@ -78,7 +120,7 @@ function areConnected(board, r1, c1, r2, c2) {
 /**
  * Creates a deep clone of the board using fast nested loops.
  */
-function cloneBoard(board) {
+export function cloneBoard(board: SolverBoard): SolverBoard {
   const len = board.length;
   const nextBoard = new Array(len);
   for (let r = 0; r < len; r++) {
@@ -105,7 +147,7 @@ function cloneBoard(board) {
 /**
  * Helper to parse arrow ID strings like "row-1-left"
  */
-function parseArrowId(arrowId) {
+export function parseArrowId(arrowId: string) {
   const parts = arrowId.split('-');
   return {
     type: parts[0],             // "row" or "col"
@@ -117,7 +159,7 @@ function parseArrowId(arrowId) {
 /**
  * Verifies if arrowId1 is the exact reverse action of arrowId2.
  */
-function isOppositeArrow(arrowId1, arrowId2) {
+export function isOppositeArrow(arrowId1: string | null, arrowId2: string | null) {
   if (!arrowId1 || !arrowId2) return false;
   const a1 = parseArrowId(arrowId1);
   const a2 = parseArrowId(arrowId2);
@@ -136,53 +178,53 @@ function isOppositeArrow(arrowId1, arrowId2) {
  * Executes a maze shift on the board. Modifies board in place.
  * Returns the new spare tile that fell off.
  */
-function executeSlideInGrid(board, spareTile, type, index, dir) {
-  let fallenTile;
+export function executeSlideInGrid(board: SolverBoard, spareTile: SolverTile, type: string, index: number, dir: string): { newSpare: SolverTile; fallenTile: SolverTile } {
+  let fallenTile: SolverTile = { shape: "I", dir: 0, treasure: null, pawns: [] };
   
   if (type === 'row') {
     const r = index;
     if (dir === 'left') {
       // Shift right: spare inserts at (r,0), pushes out at (r,6)
-      fallenTile = { ...board[r][6], pawns: [...(board[r][6].pawns || [])] };
+      fallenTile = { ...board[r][6], shape: board[r][6].shape, dir: board[r][6].dir, pawns: [...(board[r][6].pawns || [])] };
       for (let c = 6; c > 0; c--) {
         board[r][c] = board[r][c - 1];
       }
       board[r][0] = { ...spareTile, pawns: [] };
       if (fallenTile.pawns && fallenTile.pawns.length > 0) {
-        board[r][0].pawns.push(...fallenTile.pawns);
+        board[r][0].pawns = [...(board[r][0].pawns || []), ...fallenTile.pawns];
       }
     } else {
       // Shift left: spare inserts at (r,6), pushes out at (r,0)
-      fallenTile = { ...board[r][0], pawns: [...(board[r][0].pawns || [])] };
+      fallenTile = { ...board[r][0], shape: board[r][0].shape, dir: board[r][0].dir, pawns: [...(board[r][0].pawns || [])] };
       for (let c = 0; c < 6; c++) {
         board[r][c] = board[r][c + 1];
       }
       board[r][6] = { ...spareTile, pawns: [] };
       if (fallenTile.pawns && fallenTile.pawns.length > 0) {
-        board[r][6].pawns.push(...fallenTile.pawns);
+        board[r][6].pawns = [...(board[r][6].pawns || []), ...fallenTile.pawns];
       }
     }
   } else if (type === 'col') {
     const c = index;
     if (dir === 'top') {
       // Shift down: spare inserts at (0,c), pushes out at (6,c)
-      fallenTile = { ...board[6][c], pawns: [...(board[6][c].pawns || [])] };
+      fallenTile = { ...board[6][c], shape: board[6][c].shape, dir: board[6][c].dir, pawns: [...(board[6][c].pawns || [])] };
       for (let r = 6; r > 0; r--) {
         board[r][c] = board[r - 1][c];
       }
       board[0][c] = { ...spareTile, pawns: [] };
       if (fallenTile.pawns && fallenTile.pawns.length > 0) {
-        board[0][c].pawns.push(...fallenTile.pawns);
+        board[0][c].pawns = [...(board[0][c].pawns || []), ...(fallenTile.pawns || [])];
       }
     } else {
       // Shift up: spare inserts at (6,c), pushes out at (0,c)
-      fallenTile = { ...board[0][c], pawns: [...(board[0][c].pawns || [])] };
+      fallenTile = { ...board[0][c], shape: board[0][c].shape, dir: board[0][c].dir, pawns: [...(board[0][c].pawns || [])] };
       for (let r = 0; r < 6; r++) {
         board[r][c] = board[r + 1][c];
       }
       board[6][c] = { ...spareTile, pawns: [] };
       if (fallenTile.pawns && fallenTile.pawns.length > 0) {
-        board[6][c].pawns.push(...fallenTile.pawns);
+        board[6][c].pawns = [...(board[6][c].pawns || []), ...(fallenTile.pawns || [])];
       }
     }
   }
@@ -203,11 +245,11 @@ function executeSlideInGrid(board, spareTile, type, index, dir) {
 /**
  * Standard BFS to find all reachable cells from a start position.
  */
-function getReachableCells(board, sr, sc) {
+export function getReachableCells(board: SolverBoard, sr: number, sc: number) {
   const queue = [{ r: sr, c: sc }];
   const visited = new Set();
   visited.add(`${sr},${sc}`);
-  const parentMap = {};
+  const parentMap: Record<string, Coord> = {};
   
   let head = 0;
   while (head < queue.length) {
@@ -242,12 +284,12 @@ function getReachableCells(board, sr, sc) {
 /**
  * Reconstructs the grid traversal path.
  */
-function reconstructPath(parentMap, target) {
-  const path = [];
-  let curr = target;
+function reconstructPath(parentMap: Record<string, Coord>, target: Coord) {
+  const path: Coord[] = [];
+  let curr: Coord | undefined = target;
   while (curr) {
     path.push({ r: curr.r, c: curr.c });
-    const key = `${curr.r},${curr.c}`;
+    const key: string = `${curr.r},${curr.c}`;
     curr = parentMap[key];
   }
   return path.reverse();
@@ -256,8 +298,8 @@ function reconstructPath(parentMap, target) {
 /**
  * Hashes the configurations of all movable tiles plus the spare tile efficiently.
  */
-function hashBoard(board, spareTile) {
-  const parts = [];
+export function hashBoard(board: SolverBoard, spareTile: SolverTile) {
+  const parts: (string | number)[] = [];
   for (let r = 0; r < 7; r++) {
     for (let c = 0; c < 7; c++) {
       const t = board[r][c];
@@ -270,7 +312,7 @@ function hashBoard(board, spareTile) {
   return parts.join('');
 }
 
-const HOME_POSITIONS = {
+const HOME_POSITIONS: Record<string, Coord> = {
   red:    { r: 0, c: 0 },
   blue:   { r: 6, c: 6 },
   green:  { r: 6, c: 0 },
@@ -282,9 +324,15 @@ const HOME_POSITIONS = {
  * Performs a BFS search over the possible board shift options.
  * Returns an array of paths, where each path is a list of steps.
  */
-function solveLabyrinth(board, spareTile, startPawnPos, targetTreasure, lastShiftArrowId = null, maxTurns = 3) {
-  const solutions = [];
-  const queue = [];
+function solveLabyrinth(board: SolverBoard, spareTile: SolverTile, startPawnPos: Coord, targetTreasure: string, lastShiftArrowId: string | null = null, maxTurns = 3) {
+  const solutions: InternalPath[] = [];
+  const queue: Array<{
+    board: SolverBoard;
+    spareTile: SolverTile;
+    pawnPos: Coord;
+    path: PathStep[];
+    lastShift: string;
+  }> = [];
   const visited = new Set();
   
   const ARROWS = [
@@ -300,7 +348,7 @@ function solveLabyrinth(board, spareTile, startPawnPos, targetTreasure, lastShif
     
     const { type, index, dir } = parseArrowId(arrowId);
     
-    for (let rot = 0; rot < 4; rot++) {
+    for (let rot = 0; rot < spareRotationCount(spareTile); rot++) {
       const nextBoard = cloneBoard(board);
       const rotatedSpare = { ...spareTile, dir: rot };
       
@@ -389,10 +437,10 @@ function solveLabyrinth(board, spareTile, startPawnPos, targetTreasure, lastShif
       }
       
       // Enqueue states for Turn 2+
-      if (maxTurns > 1 && targetTreasure !== "__ALL_EMPTY__") {
+      if (maxTurns > 1 && targetTreasure !== "__ALL_EMPTY__" && solutions.length === 0) {
         const boardHash = hashBoard(nextBoard, nextSpare);
         for (const cell of reach.cells) {
-          const stateKey = `${boardHash}|${cell.r},${cell.c}`;
+          const stateKey = `${boardHash}|${cell.r},${cell.c}|${arrowId}`;
           if (!visited.has(stateKey)) {
             visited.add(stateKey);
             queue.push({
@@ -438,7 +486,7 @@ function solveLabyrinth(board, spareTile, startPawnPos, targetTreasure, lastShif
       
       const { type, index, dir } = parseArrowId(arrowId);
       
-      for (let rot = 0; rot < 4; rot++) {
+      for (let rot = 0; rot < spareRotationCount(currNode.spareTile); rot++) {
         const nextBoard = cloneBoard(currNode.board);
         const rotatedSpare = { ...currNode.spareTile, dir: rot };
         
@@ -501,10 +549,10 @@ function solveLabyrinth(board, spareTile, startPawnPos, targetTreasure, lastShif
         }
         
         // Continue queueing if we are below maxTurns - 1
-        if (currentTurns + 1 < maxTurns) {
+        if (currentTurns + 1 < maxTurns && solutions.length === 0) {
           const boardHash = hashBoard(nextBoard, nextSpare);
           for (const cell of reach.cells) {
-            const stateKey = `${boardHash}|${cell.r},${cell.c}`;
+            const stateKey = `${boardHash}|${cell.r},${cell.c}|${arrowId}`;
             if (!visited.has(stateKey)) {
               visited.add(stateKey);
               queue.push({
@@ -544,8 +592,8 @@ function solveLabyrinth(board, spareTile, startPawnPos, targetTreasure, lastShif
  * 1. Physical proximity to target tile (if target exists on board)
  * 2. Number of reachable tiles (freedom of movement)
  */
-function getFallbackSuggestions(board, spareTile, startPawnPos, targetTreasure, lastShiftArrowId = null) {
-  const suggestions = [];
+function getFallbackSuggestions(board: SolverBoard, spareTile: SolverTile, startPawnPos: Coord, targetTreasure: string, lastShiftArrowId: string | null = null) {
+  const suggestions: Array<PathStep & { minDistance: number; reachableCount: number }> = [];
   const ARROWS = [
     'row-1-left', 'row-1-right', 'row-3-left', 'row-3-right', 'row-5-left', 'row-5-right',
     'col-1-top', 'col-1-bottom', 'col-3-top', 'col-3-bottom', 'col-5-top', 'col-5-bottom'
@@ -558,7 +606,7 @@ function getFallbackSuggestions(board, spareTile, startPawnPos, targetTreasure, 
     
     const { type, index, dir } = parseArrowId(arrowId);
     
-    for (let rot = 0; rot < 4; rot++) {
+    for (let rot = 0; rot < spareRotationCount(spareTile); rot++) {
       const nextBoard = cloneBoard(board);
       const rotatedSpare = { ...spareTile, dir: rot };
       
@@ -601,7 +649,7 @@ function getFallbackSuggestions(board, spareTile, startPawnPos, targetTreasure, 
       // Calculate min distance from any reachable cell to target
       let minDistance = 999;
       let closestPawnPos = null;
-      let closestPawnPath = [];
+      let closestPawnPath: Coord[] = [];
       
       if (targetPos) {
         for (const cell of reach.cells) {
@@ -655,35 +703,7 @@ function getFallbackSuggestions(board, spareTile, startPawnPos, targetTreasure, 
   ]);
 }
 
-const TREASURE_NAMES = {
-  book: "Book",
-  coins: "Coins",
-  map: "Map",
-  crown: "Crown",
-  keys: "Keys",
-  skull: "Skull",
-  ring: "Ring",
-  chest: "Chest",
-  emerald: "Jewel",
-  sword: "Sword",
-  menorah: "Menorah",
-  helmet: "Helmet",
-  lizard: "Lizard",
-  moth: "Moth",
-  owl: "Owl",
-  scarab: "Scarab",
-  rat: "Rat",
-  spider: "Spider",
-  bat: "Bat",
-  dragon: "Dragon",
-  ghost_bottle: "Genie",
-  ghost_waving: "Ghost",
-  lady_pig: "Lady Pig",
-  sorceress: "Witch",
-  custom_target: "Custom Target"
-};
-
-function generateActionExplanation(board, spareTile, path) {
+function generateActionExplanation(_board: SolverBoard, _spareTile: SolverTile, path: InternalPath) {
   if (path.length === 0) return { slide: "", walk: "", safety: "" };
   const step1 = path[0];
   const { type, index, dir } = parseArrowId(step1.arrowId);
@@ -698,7 +718,7 @@ function generateActionExplanation(board, spareTile, path) {
   } else if (targetId && targetId.startsWith("home_")) {
     targetName = "Home Corner";
   } else {
-    targetName = TREASURE_NAMES[targetId] || "Target";
+    targetName = (targetId && TREASURE_SHORT_NAMES[targetId]) || "Target";
   }
   
   const insertFrom = dir === 'left' ? 'Left' : dir === 'right' ? 'Right' : dir === 'top' ? 'Top' : 'Bottom';
@@ -714,14 +734,14 @@ function generateActionExplanation(board, spareTile, path) {
     walkDesc = `Walks to (${endPos.r}, ${endPos.c}) getting you within ${finalDist} spaces of ${targetName}`;
   } else {
     if (path.length === 1) {
-      walkDesc = `Walks ${step1.pawnPath.length - 1} spaces to land directly on ${targetName}!`;
+      walkDesc = `Walks ${(step1.pawnPath?.length ?? 1) - 1} spaces to land directly on ${targetName}!`;
     } else {
       walkDesc = `Prepares a route that reaches ${targetName} in ${path.length} turns`;
     }
   }
 
   // Safety explanation
-  const safety = path.safetyScore;
+  const safety = path.safetyScore ?? 0;
   let safetyDesc = `${safety}% (`;
   if (safety >= 75) {
     safetyDesc += "Highly secure, ";
@@ -745,7 +765,7 @@ function generateActionExplanation(board, spareTile, path) {
   };
 }
 
-function calculateSafetyScore(board, spareTile, pawnPos, playerShiftArrowId = null) {
+function calculateSafetyScore(board: SolverBoard, spareTile: SolverTile, pawnPos: Coord, playerShiftArrowId: string | null = null) {
   const ARROWS = [
     'row-1-left', 'row-1-right', 'row-3-left', 'row-3-right', 'row-5-left', 'row-5-right',
     'col-1-top', 'col-1-bottom', 'col-3-top', 'col-3-bottom', 'col-5-top', 'col-5-bottom'
@@ -761,7 +781,7 @@ function calculateSafetyScore(board, spareTile, pawnPos, playerShiftArrowId = nu
     }
     
     const { type, index, dir } = parseArrowId(arrowId);
-    for (let rot = 0; rot < 4; rot++) {
+    for (let rot = 0; rot < spareRotationCount(spareTile); rot++) {
       const nextBoard = cloneBoard(board);
       const rotatedSpare = { ...spareTile, dir: rot };
       
@@ -839,7 +859,7 @@ function calculateSafetyScore(board, spareTile, pawnPos, playerShiftArrowId = nu
 /**
  * Calculates full algorithm score for a solution path incorporating turn count, walk distance, and positional safety.
  */
-function calculateAlgorithmScore(path, safetyRes) {
+function calculateAlgorithmScore(path: InternalPath, safetyRes: { safetyScore: number; scoreBreakdown: ScoreBreakdown }) {
   const breakdown = { ...(safetyRes.scoreBreakdown || {}) };
   const numTurns = path.length;
   
@@ -874,7 +894,7 @@ function calculateAlgorithmScore(path, safetyRes) {
  * For straight pieces: 0° and 180° are identical, as are 90° and 270°.
  * Returns the normalized rotation (0 or 1 for straight pieces, 0-3 for others).
  */
-function getNormalizedRotation(shape, rotation) {
+function getNormalizedRotation(shape: string, rotation: number) {
   if (shape === 'I') {
     // For straight pieces, only 0 and 1 matter (vertical vs horizontal)
     return rotation % 2;
@@ -882,54 +902,82 @@ function getNormalizedRotation(shape, rotation) {
   return rotation;
 }
 
-function solveAllHand(board, spareTile, startPawnPos, handCards, lastShiftArrowId = null, maxTurns = 3) {
-   let allPaths = [];
+function scoreSolutionPath(path: InternalPath, board: SolverBoard, spareTile: SolverTile, safetyCache: Map<string, { safetyScore: number; scoreBreakdown: ScoreBreakdown }>) {
+  path.isFallback = path.isFallback || false;
+  if (path.length > 0) {
+    const step1 = path[0];
+    const normalizedRot = getNormalizedRotation(spareTile.shape, step1.rotation);
+    const cacheKey = `${step1.arrowId}-${normalizedRot}-${step1.endPos.r},${step1.endPos.c}`;
+    let safetyRes = safetyCache.get(cacheKey);
+    if (!safetyRes) {
+      const { type, index, dir } = parseArrowId(step1.arrowId);
+      const tempBoard = cloneBoard(board);
+      const tempSpare = { ...spareTile, dir: step1.rotation };
+      const slideResult = executeSlideInGrid(tempBoard, tempSpare, type, index, dir);
+      safetyRes = calculateSafetyScore(tempBoard, slideResult.newSpare, step1.endPos, step1.arrowId);
+      safetyCache.set(cacheKey, safetyRes);
+    }
+    const algRes = calculateAlgorithmScore(path, safetyRes);
+    path.safetyScore = safetyRes.safetyScore;
+    path.algorithmScore = algRes.algorithmScore;
+    path.scoreBreakdown = algRes.scoreBreakdown;
+  } else {
+    path.safetyScore = 100;
+    path.algorithmScore = 100;
+    path.scoreBreakdown = {
+      reachabilityScore: 50,
+      fixedSpaceBonus: 15,
+      tileExitsBonus: 15,
+      wrapPenalty: 0,
+      walkBonus: 10,
+      turnsPenalty: 0,
+      totalScore: 100
+    };
+  }
+}
+
+function wrapSolution(path: InternalPath): SolverSolution {
+  return {
+    steps: [...path],
+    cardId: path.cardId,
+    pawnColor: path.pawnColor,
+    safetyScore: path.safetyScore ?? 0,
+    algorithmScore: path.algorithmScore ?? path.safetyScore ?? 0,
+    scoreBreakdown: path.scoreBreakdown ?? {
+      reachabilityScore: 0,
+      fixedSpaceBonus: 0,
+      tileExitsBonus: 0,
+      wrapPenalty: 0,
+      walkBonus: 0,
+      turnsPenalty: 0,
+      totalScore: 0,
+    },
+    explanation: path.explanation,
+    isFallback: !!path.isFallback,
+  };
+}
+
+export function solveAllHand(board: SolverBoard, spareTile: SolverTile, startPawnPos: Coord, handCards: string[], lastShiftArrowId: string | null = null, maxTurns = 3): SolverSolution[] {
+   let allPaths: InternalPath[] = [];
+   const safetyCache = new Map<string, { safetyScore: number; scoreBreakdown: ScoreBreakdown }>();
    
    if (!handCards || handCards.length === 0) {
      return [];
    }
    
    for (const cardId of handCards) {
-     let paths = solveLabyrinth(board, spareTile, startPawnPos, cardId, lastShiftArrowId, maxTurns);
+     let paths: InternalPath[] = solveLabyrinth(board, spareTile, startPawnPos, cardId, lastShiftArrowId, maxTurns) as InternalPath[];
      let isFallback = false;
      
      if (paths.length === 0) {
-       paths = getFallbackSuggestions(board, spareTile, startPawnPos, cardId, lastShiftArrowId);
+       paths = getFallbackSuggestions(board, spareTile, startPawnPos, cardId, lastShiftArrowId) as unknown as InternalPath[];
        isFallback = true;
      }
      
      for (const path of paths) {
        path.cardId = cardId;
        path.isFallback = isFallback;
-       if (path.length > 0) {
-         const step1 = path[0];
-         const { type, index, dir } = parseArrowId(step1.arrowId);
-        
-         const tempBoard = cloneBoard(board);
-         const tempSpare = { ...spareTile, dir: step1.rotation };
-        
-         const slideResult = executeSlideInGrid(tempBoard, tempSpare, type, index, dir);
-         const nextSpare = slideResult.newSpare;
-        
-         const safetyRes = calculateSafetyScore(tempBoard, nextSpare, step1.endPos, step1.arrowId);
-         const algRes = calculateAlgorithmScore(path, safetyRes);
-        
-         path.safetyScore = safetyRes.safetyScore;
-         path.algorithmScore = algRes.algorithmScore;
-         path.scoreBreakdown = algRes.scoreBreakdown;
-       } else {
-         path.safetyScore = 100;
-         path.algorithmScore = 100;
-         path.scoreBreakdown = {
-           reachabilityScore: 50,
-           fixedSpaceBonus: 15,
-           tileExitsBonus: 15,
-           wrapPenalty: 0,
-           walkBonus: 10,
-           turnsPenalty: 0,
-           totalScore: 100
-         };
-       }
+       scoreSolutionPath(path, board, spareTile, safetyCache);
      }
      
      allPaths.push(...paths);
@@ -946,22 +994,22 @@ function solveAllHand(board, spareTile, startPawnPos, handCards, lastShiftArrowI
      }
      
      if (a.isFallback && b.isFallback) {
-       const aDist = a[a.length - 1].minDistance;
-       const bDist = b[b.length - 1].minDistance;
+       const aDist = a[a.length - 1].minDistance ?? 0;
+       const bDist = b[b.length - 1].minDistance ?? 0;
        if (aDist !== bDist) {
          return aDist - bDist;
        }
      }
 
-     // Prioritize avoiding trapped/dead ends (safety score <= 0.1)
-     const aTrapped = a.safetyScore <= 0.1;
-     const bTrapped = b.safetyScore <= 0.1;
+     // Prioritize avoiding trapped/dead ends on the 0–100 safety scale
+     const aTrapped = (a.safetyScore ?? 0) <= 20;
+     const bTrapped = (b.safetyScore ?? 0) <= 20;
      if (aTrapped !== bTrapped) {
        return aTrapped ? 1 : -1;
      }
 
      // Prioritize fewer walk spaces (more direct)
-     const getWalkDist = (p) => {
+     const getWalkDist = (p: InternalPath) => {
        let d = 0;
        for (const step of p) {
          if (step.pawnPath) d += step.pawnPath.length - 1;
@@ -974,7 +1022,7 @@ function solveAllHand(board, spareTile, startPawnPos, handCards, lastShiftArrowI
        return aWalk - bWalk;
      }
      
-     return b.safetyScore - a.safetyScore;
+     return (b.safetyScore ?? 0) - (a.safetyScore ?? 0);
    });
    
    // Deduplicate sorted suggestions by keeping only the best suggestion for each unique first-turn action
@@ -1003,24 +1051,12 @@ function solveAllHand(board, spareTile, startPawnPos, handCards, lastShiftArrowI
     }
   }
   
-  return uniquePaths;
+  return uniquePaths.map(wrapSolution);
 }
 
 // ── Multi-card sequence optimizer ─────────────────────────────────────────────
 
-function permutations(arr) {
-  if (arr.length <= 1) return [arr];
-  const result = [];
-  for (let i = 0; i < arr.length; i++) {
-    const rest = [...arr.slice(0, i), ...arr.slice(i + 1)];
-    for (const p of permutations(rest)) {
-      result.push([arr[i], ...p]);
-    }
-  }
-  return result;
-}
-
-function findTreasurePos(board, treasureId) {
+function findTreasurePos(board: SolverBoard, treasureId: string) {
   for (let r = 0; r < 7; r++) {
     for (let c = 0; c < 7; c++) {
       if (board[r][c] && board[r][c].treasure === treasureId) return { r, c };
@@ -1029,87 +1065,14 @@ function findTreasurePos(board, treasureId) {
   return null;
 }
 
-function manhattanMin(fromPos, board, targetId) {
-  const pos = findTreasurePos(board, targetId);
-  if (!pos) return 6; // treasure not on board (on spare), pessimistic
-  return Math.abs(fromPos.r - pos.r) + Math.abs(fromPos.c - pos.c);
-}
-
 /**
- * Like solveAllHand but tries all orderings of handCards (capped at 4! = 24 permutations)
- * and picks the ordering that minimises turn1Cost + heuristic(nextCard, landPos).
- * Returns suggestions annotated with targetCard and sequenceOrder.
+ * Compatibility wrapper: hand-card suggestions are ranked globally by solveAllHand.
  */
-function solveAllHandOrdered(board, spareTile, startPawnPos, handCards, lastShiftArrowId = null, maxTurns = 3) {
-  if (!handCards || handCards.length === 0) return [];
-  if (handCards.length === 1) return solveAllHand(board, spareTile, startPawnPos, handCards, lastShiftArrowId, maxTurns);
-
-  // Dynamically select the 4 closest cards in the hand to optimize ordering
-  const cardsWithDist = handCards.map(cardId => {
-    const pos = findTreasurePos(board, cardId);
-    const dist = pos ? (Math.abs(startPawnPos.r - pos.r) + Math.abs(startPawnPos.c - pos.c)) : 8;
-    return { id: cardId, dist };
-  });
-  cardsWithDist.sort((a, b) => a.dist - b.dist);
-  const sortedHandCards = cardsWithDist.map(x => x.id);
-
-  const searchCards = sortedHandCards.slice(0, 4);
-  const remainingCards = sortedHandCards.slice(4);
-  const perms = permutations(searchCards);
-
-  let bestScore = Infinity;
-  let bestPerm = searchCards;
-
-  for (const perm of perms) {
-    const card0 = perm[0];
-    const paths = solveLabyrinth(board, spareTile, startPawnPos, card0, lastShiftArrowId, 1);
-
-    let score;
-    if (paths.length > 0) {
-      // Found in 1 turn: turn1Cost = 1
-      const landPos = paths[0][0].endPos;
-      const tempBoard = cloneBoard(board);
-      const tempSpare = { ...spareTile, dir: paths[0][0].rotation };
-      const { type, index, dir } = parseArrowId(paths[0][0].arrowId);
-      executeSlideInGrid(tempBoard, tempSpare, type, index, dir);
-      
-      const nextDist = perm.length > 1 ? manhattanMin(landPos, tempBoard, perm[1]) : 0;
-      score = 1 + nextDist * 0.1;
-    } else {
-      // Not reachable in 1 turn — use fallback distance as turn1Cost estimate
-      const fallback = getFallbackSuggestions(board, spareTile, startPawnPos, card0, lastShiftArrowId);
-      const dist0 = fallback.length > 0 ? (fallback[0][0].minDistance ?? 6) : 6;
-      const endPos = fallback.length > 0 ? fallback[0][0].endPos : startPawnPos;
-
-      const tempBoard = cloneBoard(board);
-      if (fallback.length > 0) {
-        const tempSpare = { ...spareTile, dir: fallback[0][0].rotation };
-        const { type, index, dir } = parseArrowId(fallback[0][0].arrowId);
-        executeSlideInGrid(tempBoard, tempSpare, type, index, dir);
-      }
-
-      const nextDist = perm.length > 1 ? manhattanMin(endPos, tempBoard, perm[1]) : 0;
-      score = 2 + dist0 * 0.1 + nextDist * 0.05;
-    }
-
-    if (score < bestScore) {
-      bestScore = score;
-      bestPerm = perm;
-    }
-  }
-
-  // Solve using best ordering — first card from bestPerm, rest appended after
-  const orderedHand = [...bestPerm, ...remainingCards];
-  const results = solveAllHand(board, spareTile, startPawnPos, orderedHand, lastShiftArrowId, maxTurns);
-
-  // Annotate each result with which card it targets and the recommended sequence
-  for (const path of results) {
-    if (!path.sequenceOrder) {
-      path.sequenceOrder = orderedHand;
-    }
-  }
-
-  return results;
+export function solveAllHandOrdered(board: SolverBoard, spareTile: SolverTile, startPawnPos: Coord, handCards: string[], lastShiftArrowId: string | null = null, maxTurns = 3): SolverSolution[] {
+  // solveAllHand already searches every card and ranks globally. The previous
+  // permutation pass recomputed 1-turn BFS up to 24 times and then discarded
+  // the chosen order, so the extra work never affected the returned suggestions.
+  return solveAllHand(board, spareTile, startPawnPos, handCards, lastShiftArrowId, maxTurns);
 }
 
 /**
@@ -1117,7 +1080,7 @@ function solveAllHandOrdered(board, spareTile, startPawnPos, handCards, lastShif
  * Finds the single best action (slide + walk) among all active pawns and remaining treasures.
  * If all treasures are collected, plans the route home for each pawn.
  */
-function solveCoopStep(board, spareTile, pawnPositions, activePawns, remainingTreasures, lastShiftArrowId = null, maxTurns = 3) {
+export function solveCoopStep(board: SolverBoard, spareTile: SolverTile, pawnPositions: Record<string, Coord>, activePawns: string[], remainingTreasures: string[], lastShiftArrowId: string | null = null, maxTurns = 3): SolverSolution[] {
   if (!activePawns || activePawns.length === 0) return [];
 
   let pawnTargets = [];
@@ -1165,19 +1128,20 @@ function solveCoopStep(board, spareTile, pawnPositions, activePawns, remainingTr
     return [];
   }
 
-  const allCandidates = [];
+  const allCandidates: InternalPath[] = [];
+  const safetyCache = new Map<string, { safetyScore: number; scoreBreakdown: ScoreBreakdown }>();
 
   for (const { pawn, target } of pawnTargets) {
     const pawnPos = pawnPositions[pawn];
     if (!pawnPos) continue;
 
     // Try standard BFS search (direct paths)
-    let paths = solveLabyrinth(board, spareTile, pawnPos, target, lastShiftArrowId, maxTurns);
+    let paths: InternalPath[] = solveLabyrinth(board, spareTile, pawnPos, target, lastShiftArrowId, maxTurns) as InternalPath[];
     let isFallback = false;
 
     if (paths.length === 0) {
       // If no direct paths, get fallback proximity recommendations
-      paths = getFallbackSuggestions(board, spareTile, pawnPos, target, lastShiftArrowId);
+      paths = getFallbackSuggestions(board, spareTile, pawnPos, target, lastShiftArrowId) as unknown as InternalPath[];
       isFallback = true;
     }
 
@@ -1185,22 +1149,7 @@ function solveCoopStep(board, spareTile, pawnPositions, activePawns, remainingTr
       path.cardId = target;
       path.pawnColor = pawn;
       path.isFallback = isFallback;
-      if (path.length > 0) {
-        const step1 = path[0];
-        const { type, index, dir } = parseArrowId(step1.arrowId);
-
-        const tempBoard = cloneBoard(board);
-        const tempSpare = { ...spareTile, dir: step1.rotation };
-
-        const slideResult = executeSlideInGrid(tempBoard, tempSpare, type, index, dir);
-        const nextSpare = slideResult.newSpare;
-
-        const safety = calculateSafetyScore(tempBoard, nextSpare, step1.endPos, step1.arrowId);
-
-        path.safetyScore = safety;
-      } else {
-        path.safetyScore = 100;
-      }
+      scoreSolutionPath(path, board, spareTile, safetyCache);
     }
 
     allCandidates.push(...paths);
@@ -1220,22 +1169,22 @@ function solveCoopStep(board, spareTile, pawnPositions, activePawns, remainingTr
 
     // 3. Proximity distance for fallbacks
     if (a.isFallback && b.isFallback) {
-      const aDist = a[a.length - 1].minDistance;
-      const bDist = b[b.length - 1].minDistance;
+      const aDist = a[a.length - 1].minDistance ?? 0;
+      const bDist = b[b.length - 1].minDistance ?? 0;
       if (aDist !== bDist) {
         return aDist - bDist;
       }
     }
 
-    // 4. Prioritize avoiding trapped/dead ends (safety score <= 0.1)
-    const aTrapped = a.safetyScore <= 0.1;
-    const bTrapped = b.safetyScore <= 0.1;
+    // 4. Prioritize avoiding trapped/dead ends on the 0–100 safety scale
+    const aTrapped = (a.safetyScore ?? 0) <= 20;
+    const bTrapped = (b.safetyScore ?? 0) <= 20;
     if (aTrapped !== bTrapped) {
       return aTrapped ? 1 : -1;
     }
 
     // 5. Prioritize fewer walk spaces (more direct)
-    const getWalkDist = (p) => {
+    const getWalkDist = (p: InternalPath) => {
       let d = 0;
       for (const step of p) {
         if (step.pawnPath) d += step.pawnPath.length - 1;
@@ -1249,7 +1198,7 @@ function solveCoopStep(board, spareTile, pawnPositions, activePawns, remainingTr
     }
 
     // 6. Safety score higher first
-    return b.safetyScore - a.safetyScore;
+    return (b.safetyScore ?? 0) - (a.safetyScore ?? 0);
   });
 
   // Deduplicate sorted suggestions by keeping only the best suggestion for each unique pawn + action
@@ -1274,14 +1223,14 @@ function solveCoopStep(board, spareTile, pawnPositions, activePawns, remainingTr
     }
   }
 
-  return uniquePaths;
+  return uniquePaths.map(wrapSolution);
 }
 
 /**
  * Quickly estimates the minimum number of turns needed to reach a given treasure.
  * Returns 1 if reachable in one turn, 2 if within 2 turns, or null if not found within maxTurns.
  */
-function quickSolveMinTurns(board, spareTile, startPawnPos, targetTreasure, lastShiftArrowId = null, maxTurns = 3) {
+export function quickSolveMinTurns(board: SolverBoard, spareTile: SolverTile, startPawnPos: Coord, targetTreasure: string, lastShiftArrowId: string | null = null, maxTurns = 3) {
   const paths = solveLabyrinth(board, spareTile, startPawnPos, targetTreasure, lastShiftArrowId, Math.min(maxTurns, 3));
   if (paths.length > 0) {
     return Math.min(...paths.map(p => p.length));
@@ -1289,19 +1238,3 @@ function quickSolveMinTurns(board, spareTile, startPawnPos, targetTreasure, last
   return null; // Not reachable within maxTurns
 }
 
-export {
-  cloneBoard,
-  parseArrowId,
-  isOppositeArrow,
-  executeSlideInGrid,
-  solveAllHand,
-  solveAllHandOrdered,
-  solveCoopStep,
-  quickSolveMinTurns,
-  getReachableCells,
-  areConnected,
-  DIRECTIONS,
-  DELTAS,
-  hashBoard,
-  getOpenDirections
-};

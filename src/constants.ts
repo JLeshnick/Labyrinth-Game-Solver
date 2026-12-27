@@ -23,7 +23,7 @@ export const TREASURES: Treasure[] = [
   { id: "rat", name: "Rat" },
   { id: "spider", name: "Spider" },
 
-  // Movable Straight Corridor Treasures (6)
+  // Movable T-Junction Treasures (6)
   { id: "bat", name: "Bat" },
   { id: "dragon", name: "Dragon" },
   { id: "ghost_bottle", name: "Genie" },
@@ -79,6 +79,7 @@ export const PAWN_COLOR_HEX: Record<string, string> = {
 export const ROTATIONS = [0, 90, 180, 270] as const;
 
 // Fixed tiles on the board game (16 total).
+// Keys are "c,r" (column, row), matching board x/y layout rather than { r, c }.
 // Swapped Red and Yellow starting spots, and Green and Blue starting spots
 // so Blue/Red are across from each other, and Green/Yellow are across from each other.
 export const FIXED_TILES_PRESETS: Record<string, Partial<TileData>> = {

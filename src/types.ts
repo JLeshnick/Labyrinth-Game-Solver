@@ -103,6 +103,7 @@ export interface SolverSolutionStep {
   pawnColor?: string;
   cardId?: string;
   targetCoord?: { r: number; c: number };
+  minDistance?: number;
   explanation?: {
     slide: string;
     walk: string;
@@ -113,7 +114,8 @@ export interface SolverSolutionStep {
   scoreBreakdown?: ScoreBreakdown;
 }
 
-export interface SolverSolution extends Array<SolverSolutionStep> {
+export interface SolverSolution {
+  steps: SolverSolutionStep[];
   pawnColor?: string;
   cardId?: string;
   explanation?: {
@@ -121,8 +123,13 @@ export interface SolverSolution extends Array<SolverSolutionStep> {
     walk: string;
     safety: string;
   };
-  safetyScore?: number;
-  algorithmScore?: number;
-  scoreBreakdown?: ScoreBreakdown;
-  isFallback?: boolean;
+  safetyScore: number;
+  algorithmScore: number;
+  scoreBreakdown: ScoreBreakdown;
+  isFallback: boolean;
+}
+
+/** Read the step list from a solver suggestion. */
+export function solutionSteps(sol: SolverSolution | null | undefined): SolverSolutionStep[] {
+  return sol?.steps ?? [];
 }

@@ -69,4 +69,18 @@ describe("usePawnManagement", () => {
     expect(result.current.pawnPositions.red).toEqual({ r: 0, c: 0 });
     expect(result.current.pawnStats).toEqual({});
   });
+
+  it("falls back to all four players when localStorage holds an empty array", () => {
+    window.localStorage.setItem("labyrinth_active_players", "[]");
+    const { result } = renderHook(() => usePawnManagement());
+    expect(result.current.activePlayers).toEqual(["red", "blue", "green", "yellow"]);
+  });
+
+  it("increments shiftsUsed via trackPawnShift", () => {
+    const { result } = renderHook(() => usePawnManagement());
+    act(() => {
+      result.current.trackPawnShift("red");
+    });
+    expect(result.current.pawnStats.red?.shiftsUsed).toBe(1);
+  });
 });
