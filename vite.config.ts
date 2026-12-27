@@ -27,7 +27,7 @@ const config: UserConfig & { test?: Record<string, unknown> } = {
   test: {
     environment: 'jsdom',
     globals: true,
-    setupFiles: [],
+    setupFiles: ['./src/test/setup.ts'],
     include: ['src/**/*.{test,spec}.{ts,tsx}'],
   },
 }

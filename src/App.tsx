@@ -455,13 +455,14 @@ export default function App() {
       if (tag === "INPUT" || tag === "TEXTAREA") return;
 
       const ctrl = e.ctrlKey || e.metaKey;
-      if (ctrl && e.key === "z" && !e.shiftKey) {
+      const key = e.key.toLowerCase();
+      if (ctrl && key === "z" && !e.shiftKey) {
         e.preventDefault();
         if (!isMuted) playClickSound();
         game.handleUndo();
         return;
       }
-      if (ctrl && (e.key === "y" || (e.key === "z" && e.shiftKey))) {
+      if (ctrl && (key === "y" || (key === "z" && e.shiftKey))) {
         e.preventDefault();
         if (!isMuted) playClickSound();
         game.handleRedo();

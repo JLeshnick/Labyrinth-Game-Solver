@@ -4,8 +4,9 @@ import { TILE_TEMPLATE_ENTRIES } from "../data/atlasLayout";
 const TEMPLATE_SIZE = 64;
 const ICON_CROP_FRAC = 0.60; // center 60% of each template/cell for icon matching
 const SHAPE_THRESHOLD = 0.55;
-const TREASURE_AUTO = 0.80;
-const TREASURE_FLAG = 0.55;
+// Recalibrated for zero-mean NCC (ZNCC), which scores in roughly [-1, 1].
+const TREASURE_AUTO = 0.52;
+const TREASURE_FLAG = 0.32;
 
 export interface CornerPoint {
   x: number;
@@ -51,34 +52,58 @@ export function clearTemplateCache(): void {
   cachedTemplates = null;
 }
 
+function imageToTemplateData(img: HTMLImageElement): ImageData {
+  const w = img.naturalWidth;
+  const h = img.naturalHeight;
+
+  // Crop the center ICON_CROP_FRAC of the image (trims tile border/walls)
+  const margin = Math.round(Math.min(w, h) * (1 - ICON_CROP_FRAC) / 2);
+  const cropX = margin;
+  const cropY = Math.round(h * (1 - ICON_CROP_FRAC) / 2);
+  const cropW = w - margin * 2;
+  const cropH = h - cropY * 2;
+
+  const canvas = createOffscreenCanvas(TEMPLATE_SIZE, TEMPLATE_SIZE);
+  const ctx = canvas.getContext("2d")!;
+  ctx.drawImage(img, cropX, cropY, cropW, cropH, 0, 0, TEMPLATE_SIZE, TEMPLATE_SIZE);
+  return ctx.getImageData(0, 0, TEMPLATE_SIZE, TEMPLATE_SIZE);
+}
+
+function synthesizeBlankTJunction(templates: TileTemplate[]): TileTemplate | null {
+  const blankStraight = templates.find((t) => t.treasureId === null && t.shape === "straight");
+  if (!blankStraight) return null;
+  return {
+    treasureId: null,
+    shape: "t-junction",
+    data: blankStraight.data,
+  };
+}
+
 export async function loadTileTemplates(): Promise<TileTemplate[]> {
   if (cachedTemplates) return cachedTemplates;
 
-  const templates: TileTemplate[] = [];
-  for (const entry of TILE_TEMPLATE_ENTRIES) {
-    try {
+  const results = await Promise.allSettled(
+    TILE_TEMPLATE_ENTRIES.map(async (entry) => {
       const img = await loadImage(entry.imageUrl);
-      const w = img.naturalWidth;
-      const h = img.naturalHeight;
-
-      // Crop the center ICON_CROP_FRAC of the image (trims tile border/walls)
-      const margin = Math.round(Math.min(w, h) * (1 - ICON_CROP_FRAC) / 2);
-      const cropX = margin;
-      const cropY = Math.round(h * (1 - ICON_CROP_FRAC) / 2);
-      const cropW = w - margin * 2;
-      const cropH = h - cropY * 2;
-
-      const canvas = createOffscreenCanvas(TEMPLATE_SIZE, TEMPLATE_SIZE);
-      const ctx = canvas.getContext("2d")!;
-      ctx.drawImage(img, cropX, cropY, cropW, cropH, 0, 0, TEMPLATE_SIZE, TEMPLATE_SIZE);
-      templates.push({
-        treasureId: entry.treasureId, // null for blank tiles
+      return {
+        treasureId: entry.treasureId,
         shape: entry.shape,
-        data: ctx.getImageData(0, 0, TEMPLATE_SIZE, TEMPLATE_SIZE),
-      });
-    } catch {
-      // Photo not uploaded yet — silently skip; that treasure just won't be matched
+        data: imageToTemplateData(img),
+      } satisfies TileTemplate;
+    })
+  );
+
+  const templates: TileTemplate[] = [];
+  for (const result of results) {
+    if (result.status === "fulfilled") {
+      templates.push(result.value);
     }
+  }
+
+  const hasBlankT = templates.some((t) => t.treasureId === null && t.shape === "t-junction");
+  if (!hasBlankT) {
+    const fallback = synthesizeBlankTJunction(templates);
+    if (fallback) templates.push(fallback);
   }
 
   cachedTemplates = templates;
@@ -196,18 +221,52 @@ interface TreasureResult {
   confidence: number;
 }
 
-function normalizedCorrelation(a: ImageData, b: ImageData): number {
+function grayscaleAt(data: ImageData, i: number): number {
+  return (data.data[i] + data.data[i + 1] + data.data[i + 2]) / 3;
+}
+
+/** Zero-mean normalized cross-correlation. */
+export function normalizedCorrelation(a: ImageData, b: ImageData): number {
   const len = Math.min(a.data.length, b.data.length);
+  let sumA = 0, sumB = 0, count = 0;
+  for (let i = 0; i < len; i += 4) {
+    sumA += grayscaleAt(a, i);
+    sumB += grayscaleAt(b, i);
+    count++;
+  }
+  if (count === 0) return 0;
+  const meanA = sumA / count;
+  const meanB = sumB / count;
+
   let dot = 0, magA = 0, magB = 0;
   for (let i = 0; i < len; i += 4) {
-    const ga = (a.data[i] + a.data[i + 1] + a.data[i + 2]) / 3;
-    const gb = (b.data[i] + b.data[i + 1] + b.data[i + 2]) / 3;
-    dot += ga * gb;
-    magA += ga * ga;
-    magB += gb * gb;
+    const da = grayscaleAt(a, i) - meanA;
+    const db = grayscaleAt(b, i) - meanB;
+    dot += da * db;
+    magA += da * da;
+    magB += db * db;
   }
   const denom = Math.sqrt(magA) * Math.sqrt(magB);
   return denom > 0 ? dot / denom : 0;
+}
+
+function rotateImageData90(src: ImageData): ImageData {
+  const w = src.width;
+  const h = src.height;
+  const out = new ImageData(h, w);
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const si = (y * w + x) * 4;
+      const dx = h - 1 - y;
+      const dy = x;
+      const di = (dy * h + dx) * 4;
+      out.data[di] = src.data[si];
+      out.data[di + 1] = src.data[si + 1];
+      out.data[di + 2] = src.data[si + 2];
+      out.data[di + 3] = src.data[si + 3];
+    }
+  }
+  return out;
 }
 
 function extractCenterCrop(cellData: ImageData, frac: number): ImageData {
@@ -225,6 +284,17 @@ function extractCenterCrop(cellData: ImageData, frac: number): ImageData {
   return ctx.getImageData(0, 0, TEMPLATE_SIZE, TEMPLATE_SIZE);
 }
 
+function bestRotationScore(crop: ImageData, template: ImageData): number {
+  let best = normalizedCorrelation(crop, template);
+  let rotated = crop;
+  for (let i = 0; i < 3; i++) {
+    rotated = rotateImageData90(rotated);
+    const score = normalizedCorrelation(rotated, template);
+    if (score > best) best = score;
+  }
+  return best;
+}
+
 export function matchTreasure(
   cellData: ImageData,
   detectedShape: Shape,
@@ -235,15 +305,15 @@ export function matchTreasure(
   if (candidates.length === 0) return { treasureId: null, confidence: 0 };
 
   const crop = extractCenterCrop(cellData, ICON_CROP_FRAC);
-  let best = 0;
+  let best = -1;
   let bestTemplate: TileTemplate | null = null;
 
   for (const tmpl of candidates) {
-    const score = normalizedCorrelation(crop, tmpl.data);
+    const score = bestRotationScore(crop, tmpl.data);
     if (score > best) { best = score; bestTemplate = tmpl; }
   }
 
-  if (!bestTemplate || best < TREASURE_FLAG) return { treasureId: null, confidence: best };
+  if (!bestTemplate || best < TREASURE_FLAG) return { treasureId: null, confidence: Math.max(0, best) };
 
   // If the winning template is a blank reference, the cell has no treasure
   if (bestTemplate.treasureId === null) return { treasureId: null, confidence: best };
@@ -293,7 +363,7 @@ export async function scanBoard(
       // otherwise lean on shape detection alone.
       const hasTemplates = templates.some((t) => t.shape === shape);
       const combined = hasTemplates
-        ? shapeConf * 0.5 + treasureConf * 0.5
+        ? shapeConf * 0.5 + Math.max(0, treasureConf) * 0.5
         : shapeConf * 0.8;
       const flagged = combined < TREASURE_AUTO;
 

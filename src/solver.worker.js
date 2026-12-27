@@ -4,7 +4,7 @@
 import { solveAllHandOrdered, solveCoopStep } from './solver';
 
 self.onmessage = (e) => {
-  const { board, spareTile, pawnPos, pawnPositions, handCards, lastShiftArrowId, maxTurns, isCoop, activePawns, remainingTreasures } = e.data;
+  const { requestId, board, spareTile, pawnPos, pawnPositions, handCards, lastShiftArrowId, maxTurns, isCoop, activePawns, remainingTreasures } = e.data;
 
   try {
     let solutions = [];
@@ -13,8 +13,8 @@ self.onmessage = (e) => {
     } else {
       solutions = solveAllHandOrdered(board, spareTile, pawnPos, handCards, lastShiftArrowId, maxTurns);
     }
-    self.postMessage({ success: true, solutions });
+    self.postMessage({ success: true, solutions, requestId });
   } catch (error) {
-    self.postMessage({ success: false, error: error.message });
+    self.postMessage({ success: false, error: error.message, requestId });
   }
 };

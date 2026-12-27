@@ -25,6 +25,10 @@ const DELTAS = [
  * @param {number} dir - rotation index (0 = 0°, 1 = 90°, 2 = 180°, 3 = 270°)
  * @returns {number[]} array of open directions (0-3)
  */
+function spareRotationCount(spareTile) {
+  return spareTile && spareTile.shape === 'I' ? 2 : 4;
+}
+
 function getOpenDirections(shape, dir) {
   if (shape === 'I') {
     // Default vertical (connects North & South)
@@ -300,7 +304,7 @@ function solveLabyrinth(board, spareTile, startPawnPos, targetTreasure, lastShif
     
     const { type, index, dir } = parseArrowId(arrowId);
     
-    for (let rot = 0; rot < 4; rot++) {
+    for (let rot = 0; rot < spareRotationCount(spareTile); rot++) {
       const nextBoard = cloneBoard(board);
       const rotatedSpare = { ...spareTile, dir: rot };
       
@@ -389,10 +393,10 @@ function solveLabyrinth(board, spareTile, startPawnPos, targetTreasure, lastShif
       }
       
       // Enqueue states for Turn 2+
-      if (maxTurns > 1 && targetTreasure !== "__ALL_EMPTY__") {
+      if (maxTurns > 1 && targetTreasure !== "__ALL_EMPTY__" && solutions.length === 0) {
         const boardHash = hashBoard(nextBoard, nextSpare);
         for (const cell of reach.cells) {
-          const stateKey = `${boardHash}|${cell.r},${cell.c}`;
+          const stateKey = `${boardHash}|${cell.r},${cell.c}|${arrowId}`;
           if (!visited.has(stateKey)) {
             visited.add(stateKey);
             queue.push({
@@ -438,7 +442,7 @@ function solveLabyrinth(board, spareTile, startPawnPos, targetTreasure, lastShif
       
       const { type, index, dir } = parseArrowId(arrowId);
       
-      for (let rot = 0; rot < 4; rot++) {
+      for (let rot = 0; rot < spareRotationCount(currNode.spareTile); rot++) {
         const nextBoard = cloneBoard(currNode.board);
         const rotatedSpare = { ...currNode.spareTile, dir: rot };
         
@@ -501,10 +505,10 @@ function solveLabyrinth(board, spareTile, startPawnPos, targetTreasure, lastShif
         }
         
         // Continue queueing if we are below maxTurns - 1
-        if (currentTurns + 1 < maxTurns) {
+        if (currentTurns + 1 < maxTurns && solutions.length === 0) {
           const boardHash = hashBoard(nextBoard, nextSpare);
           for (const cell of reach.cells) {
-            const stateKey = `${boardHash}|${cell.r},${cell.c}`;
+            const stateKey = `${boardHash}|${cell.r},${cell.c}|${arrowId}`;
             if (!visited.has(stateKey)) {
               visited.add(stateKey);
               queue.push({
@@ -558,7 +562,7 @@ function getFallbackSuggestions(board, spareTile, startPawnPos, targetTreasure, 
     
     const { type, index, dir } = parseArrowId(arrowId);
     
-    for (let rot = 0; rot < 4; rot++) {
+    for (let rot = 0; rot < spareRotationCount(spareTile); rot++) {
       const nextBoard = cloneBoard(board);
       const rotatedSpare = { ...spareTile, dir: rot };
       
@@ -761,7 +765,7 @@ function calculateSafetyScore(board, spareTile, pawnPos, playerShiftArrowId = nu
     }
     
     const { type, index, dir } = parseArrowId(arrowId);
-    for (let rot = 0; rot < 4; rot++) {
+    for (let rot = 0; rot < spareRotationCount(spareTile); rot++) {
       const nextBoard = cloneBoard(board);
       const rotatedSpare = { ...spareTile, dir: rot };
       
@@ -882,8 +886,43 @@ function getNormalizedRotation(shape, rotation) {
   return rotation;
 }
 
+function scoreSolutionPath(path, board, spareTile, safetyCache) {
+  path.isFallback = path.isFallback || false;
+  if (path.length > 0) {
+    const step1 = path[0];
+    const normalizedRot = getNormalizedRotation(spareTile.shape, step1.rotation);
+    const cacheKey = `${step1.arrowId}-${normalizedRot}-${step1.endPos.r},${step1.endPos.c}`;
+    let safetyRes = safetyCache.get(cacheKey);
+    if (!safetyRes) {
+      const { type, index, dir } = parseArrowId(step1.arrowId);
+      const tempBoard = cloneBoard(board);
+      const tempSpare = { ...spareTile, dir: step1.rotation };
+      const slideResult = executeSlideInGrid(tempBoard, tempSpare, type, index, dir);
+      safetyRes = calculateSafetyScore(tempBoard, slideResult.newSpare, step1.endPos, step1.arrowId);
+      safetyCache.set(cacheKey, safetyRes);
+    }
+    const algRes = calculateAlgorithmScore(path, safetyRes);
+    path.safetyScore = safetyRes.safetyScore;
+    path.algorithmScore = algRes.algorithmScore;
+    path.scoreBreakdown = algRes.scoreBreakdown;
+  } else {
+    path.safetyScore = 100;
+    path.algorithmScore = 100;
+    path.scoreBreakdown = {
+      reachabilityScore: 50,
+      fixedSpaceBonus: 15,
+      tileExitsBonus: 15,
+      wrapPenalty: 0,
+      walkBonus: 10,
+      turnsPenalty: 0,
+      totalScore: 100
+    };
+  }
+}
+
 function solveAllHand(board, spareTile, startPawnPos, handCards, lastShiftArrowId = null, maxTurns = 3) {
    let allPaths = [];
+   const safetyCache = new Map();
    
    if (!handCards || handCards.length === 0) {
      return [];
@@ -901,35 +940,7 @@ function solveAllHand(board, spareTile, startPawnPos, handCards, lastShiftArrowI
      for (const path of paths) {
        path.cardId = cardId;
        path.isFallback = isFallback;
-       if (path.length > 0) {
-         const step1 = path[0];
-         const { type, index, dir } = parseArrowId(step1.arrowId);
-        
-         const tempBoard = cloneBoard(board);
-         const tempSpare = { ...spareTile, dir: step1.rotation };
-        
-         const slideResult = executeSlideInGrid(tempBoard, tempSpare, type, index, dir);
-         const nextSpare = slideResult.newSpare;
-        
-         const safetyRes = calculateSafetyScore(tempBoard, nextSpare, step1.endPos, step1.arrowId);
-         const algRes = calculateAlgorithmScore(path, safetyRes);
-        
-         path.safetyScore = safetyRes.safetyScore;
-         path.algorithmScore = algRes.algorithmScore;
-         path.scoreBreakdown = algRes.scoreBreakdown;
-       } else {
-         path.safetyScore = 100;
-         path.algorithmScore = 100;
-         path.scoreBreakdown = {
-           reachabilityScore: 50,
-           fixedSpaceBonus: 15,
-           tileExitsBonus: 15,
-           wrapPenalty: 0,
-           walkBonus: 10,
-           turnsPenalty: 0,
-           totalScore: 100
-         };
-       }
+       scoreSolutionPath(path, board, spareTile, safetyCache);
      }
      
      allPaths.push(...paths);
@@ -953,9 +964,9 @@ function solveAllHand(board, spareTile, startPawnPos, handCards, lastShiftArrowI
        }
      }
 
-     // Prioritize avoiding trapped/dead ends (safety score <= 0.1)
-     const aTrapped = a.safetyScore <= 0.1;
-     const bTrapped = b.safetyScore <= 0.1;
+     // Prioritize avoiding trapped/dead ends on the 0–100 safety scale
+     const aTrapped = a.safetyScore <= 20;
+     const bTrapped = b.safetyScore <= 20;
      if (aTrapped !== bTrapped) {
        return aTrapped ? 1 : -1;
      }
@@ -1008,18 +1019,6 @@ function solveAllHand(board, spareTile, startPawnPos, handCards, lastShiftArrowI
 
 // ── Multi-card sequence optimizer ─────────────────────────────────────────────
 
-function permutations(arr) {
-  if (arr.length <= 1) return [arr];
-  const result = [];
-  for (let i = 0; i < arr.length; i++) {
-    const rest = [...arr.slice(0, i), ...arr.slice(i + 1)];
-    for (const p of permutations(rest)) {
-      result.push([arr[i], ...p]);
-    }
-  }
-  return result;
-}
-
 function findTreasurePos(board, treasureId) {
   for (let r = 0; r < 7; r++) {
     for (let c = 0; c < 7; c++) {
@@ -1029,87 +1028,14 @@ function findTreasurePos(board, treasureId) {
   return null;
 }
 
-function manhattanMin(fromPos, board, targetId) {
-  const pos = findTreasurePos(board, targetId);
-  if (!pos) return 6; // treasure not on board (on spare), pessimistic
-  return Math.abs(fromPos.r - pos.r) + Math.abs(fromPos.c - pos.c);
-}
-
 /**
- * Like solveAllHand but tries all orderings of handCards (capped at 4! = 24 permutations)
- * and picks the ordering that minimises turn1Cost + heuristic(nextCard, landPos).
- * Returns suggestions annotated with targetCard and sequenceOrder.
+ * Compatibility wrapper: hand-card suggestions are ranked globally by solveAllHand.
  */
 function solveAllHandOrdered(board, spareTile, startPawnPos, handCards, lastShiftArrowId = null, maxTurns = 3) {
-  if (!handCards || handCards.length === 0) return [];
-  if (handCards.length === 1) return solveAllHand(board, spareTile, startPawnPos, handCards, lastShiftArrowId, maxTurns);
-
-  // Dynamically select the 4 closest cards in the hand to optimize ordering
-  const cardsWithDist = handCards.map(cardId => {
-    const pos = findTreasurePos(board, cardId);
-    const dist = pos ? (Math.abs(startPawnPos.r - pos.r) + Math.abs(startPawnPos.c - pos.c)) : 8;
-    return { id: cardId, dist };
-  });
-  cardsWithDist.sort((a, b) => a.dist - b.dist);
-  const sortedHandCards = cardsWithDist.map(x => x.id);
-
-  const searchCards = sortedHandCards.slice(0, 4);
-  const remainingCards = sortedHandCards.slice(4);
-  const perms = permutations(searchCards);
-
-  let bestScore = Infinity;
-  let bestPerm = searchCards;
-
-  for (const perm of perms) {
-    const card0 = perm[0];
-    const paths = solveLabyrinth(board, spareTile, startPawnPos, card0, lastShiftArrowId, 1);
-
-    let score;
-    if (paths.length > 0) {
-      // Found in 1 turn: turn1Cost = 1
-      const landPos = paths[0][0].endPos;
-      const tempBoard = cloneBoard(board);
-      const tempSpare = { ...spareTile, dir: paths[0][0].rotation };
-      const { type, index, dir } = parseArrowId(paths[0][0].arrowId);
-      executeSlideInGrid(tempBoard, tempSpare, type, index, dir);
-      
-      const nextDist = perm.length > 1 ? manhattanMin(landPos, tempBoard, perm[1]) : 0;
-      score = 1 + nextDist * 0.1;
-    } else {
-      // Not reachable in 1 turn — use fallback distance as turn1Cost estimate
-      const fallback = getFallbackSuggestions(board, spareTile, startPawnPos, card0, lastShiftArrowId);
-      const dist0 = fallback.length > 0 ? (fallback[0][0].minDistance ?? 6) : 6;
-      const endPos = fallback.length > 0 ? fallback[0][0].endPos : startPawnPos;
-
-      const tempBoard = cloneBoard(board);
-      if (fallback.length > 0) {
-        const tempSpare = { ...spareTile, dir: fallback[0][0].rotation };
-        const { type, index, dir } = parseArrowId(fallback[0][0].arrowId);
-        executeSlideInGrid(tempBoard, tempSpare, type, index, dir);
-      }
-
-      const nextDist = perm.length > 1 ? manhattanMin(endPos, tempBoard, perm[1]) : 0;
-      score = 2 + dist0 * 0.1 + nextDist * 0.05;
-    }
-
-    if (score < bestScore) {
-      bestScore = score;
-      bestPerm = perm;
-    }
-  }
-
-  // Solve using best ordering — first card from bestPerm, rest appended after
-  const orderedHand = [...bestPerm, ...remainingCards];
-  const results = solveAllHand(board, spareTile, startPawnPos, orderedHand, lastShiftArrowId, maxTurns);
-
-  // Annotate each result with which card it targets and the recommended sequence
-  for (const path of results) {
-    if (!path.sequenceOrder) {
-      path.sequenceOrder = orderedHand;
-    }
-  }
-
-  return results;
+  // solveAllHand already searches every card and ranks globally. The previous
+  // permutation pass recomputed 1-turn BFS up to 24 times and then discarded
+  // the chosen order, so the extra work never affected the returned suggestions.
+  return solveAllHand(board, spareTile, startPawnPos, handCards, lastShiftArrowId, maxTurns);
 }
 
 /**
@@ -1166,6 +1092,7 @@ function solveCoopStep(board, spareTile, pawnPositions, activePawns, remainingTr
   }
 
   const allCandidates = [];
+  const safetyCache = new Map();
 
   for (const { pawn, target } of pawnTargets) {
     const pawnPos = pawnPositions[pawn];
@@ -1185,25 +1112,7 @@ function solveCoopStep(board, spareTile, pawnPositions, activePawns, remainingTr
       path.cardId = target;
       path.pawnColor = pawn;
       path.isFallback = isFallback;
-      if (path.length > 0) {
-        const step1 = path[0];
-        const { type, index, dir } = parseArrowId(step1.arrowId);
-
-        const tempBoard = cloneBoard(board);
-        const tempSpare = { ...spareTile, dir: step1.rotation };
-
-        const slideResult = executeSlideInGrid(tempBoard, tempSpare, type, index, dir);
-        const nextSpare = slideResult.newSpare;
-
-        const safetyRes = calculateSafetyScore(tempBoard, nextSpare, step1.endPos, step1.arrowId);
-        const algRes = calculateAlgorithmScore(path, safetyRes);
-
-        path.safetyScore = safetyRes.safetyScore;
-        path.algorithmScore = algRes.algorithmScore;
-        path.scoreBreakdown = algRes.scoreBreakdown;
-      } else {
-        path.safetyScore = 100;
-      }
+      scoreSolutionPath(path, board, spareTile, safetyCache);
     }
 
     allCandidates.push(...paths);
@@ -1230,9 +1139,9 @@ function solveCoopStep(board, spareTile, pawnPositions, activePawns, remainingTr
       }
     }
 
-    // 4. Prioritize avoiding trapped/dead ends (safety score <= 0.1)
-    const aTrapped = a.safetyScore <= 0.1;
-    const bTrapped = b.safetyScore <= 0.1;
+    // 4. Prioritize avoiding trapped/dead ends on the 0–100 safety scale
+    const aTrapped = a.safetyScore <= 20;
+    const bTrapped = b.safetyScore <= 20;
     if (aTrapped !== bTrapped) {
       return aTrapped ? 1 : -1;
     }
