@@ -109,16 +109,30 @@ export function SettingsDialog({
     },
   ] as const;
 
-  const handleCheckForUpdates = () => {
+  const handleCheckForUpdates = async () => {
     setUpdateChecking(true);
     setUpdateResult(null);
-    setTimeout(() => {
+    try {
+      const response = await fetch(
+        "https://api.github.com/repos/JLeshnick/Labyrinth-Game-Solver/releases/latest"
+      );
+      if (!response.ok) {
+        throw new Error(`GitHub returned ${response.status}`);
+      }
+      const data = (await response.json()) as { tag_name?: string };
+      const latest = (data.tag_name ?? "").replace(/^v/i, "");
+      if (!latest) {
+        setUpdateResult("Could not read the latest release.");
+      } else if (latest === __APP_VERSION__) {
+        setUpdateResult("You're up to date!");
+      } else {
+        setUpdateResult(`Update available: v${latest}`);
+      }
+    } catch {
+      setUpdateResult("Could not check for updates.");
+    } finally {
       setUpdateChecking(false);
-      setUpdateResult("You're up to date!");
-    }, 1500);
-    const releasesUrl =
-      "https://github.com/jleshnick/Labyrinth-Game-Solver/releases";
-    window.open(releasesUrl, "_blank", "noopener,noreferrer");
+    }
   };
 
   const handleResetCache = () => {

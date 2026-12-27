@@ -29,7 +29,6 @@ export function useLabyrinthHistory(initialState: HistoryRecord | null) {
   const historyIndex = historyState.index;
 
   const historyIndexRef = useRef(historyIndex);
-  historyIndexRef.current = historyIndex;
 
   const pushStateToHistory = useCallback(
     (
@@ -81,6 +80,7 @@ export function useLabyrinthHistory(initialState: HistoryRecord | null) {
   );
 
   const resetHistory = useCallback((state: HistoryRecord) => {
+    historyIndexRef.current = 0;
     setHistoryState({ entries: [deepClone(state)], index: 0 });
   }, []);
 
@@ -89,6 +89,7 @@ export function useLabyrinthHistory(initialState: HistoryRecord | null) {
       if (historyIndex > 0) {
         const prevIdx = historyIndex - 1;
         applyStateCallback(deepClone(history[prevIdx]));
+        historyIndexRef.current = prevIdx;
         setHistoryState((prev) => ({ ...prev, index: prevIdx }));
         return true;
       }
@@ -102,6 +103,7 @@ export function useLabyrinthHistory(initialState: HistoryRecord | null) {
       if (historyIndex < history.length - 1) {
         const nextIdx = historyIndex + 1;
         applyStateCallback(deepClone(history[nextIdx]));
+        historyIndexRef.current = nextIdx;
         setHistoryState((prev) => ({ ...prev, index: nextIdx }));
         return true;
       }

@@ -10,11 +10,11 @@ It runs directly in any modern mobile or desktop web browser and is hosted for f
 
 1. **iPhone / iOS Home Screen PWA**: Configured with Apple Web App meta tags and viewport constraints to disable browser double-tap zoom bouncing. Use **"Add to Home Screen"** in Safari to run it full-screen just like a native mobile app.
 2. **Sticky Mobile Action Bar**: Controls like **Undo**, **Redo**, **Rotate Board Perspective**, **Stats**, and **Audio** are placed in a thumb-friendly bottom toolbar on mobile viewports.
-3. **Intuitive Tab Editor & Drag-and-Drop**: Build configurations easily on touch screens. Drag movable tiles onto the grid or tap them to rotate. The app enforces official setup limits (12 movable corners, 12 straight corridors, 9 T-junctions, and exactly 1 spare tile).
+3. **Intuitive Tab Editor & Drag-and-Drop**: Build configurations easily on touch screens. Drag movable tiles onto the grid or tap them to rotate. The app uses a 34-tile movable pool (15 corners, 12 straight corridors, 7 T-junctions) and requires exactly 1 spare tile.
 4. **Official Board Rules**:
    - Spawns match exact game rules: **Red (Top-Left)** is diagonal to **Blue (Bottom-Right)**, and **Yellow (Top-Right)** diagonal to **Green (Bottom-Left)**.
    - Core treasures labeled textually (e.g., "Foot Ghost", "Lady Pig", "Gold Menorah").
-5. **Multi-Threaded BFS Solver**: Path search searches are handed off to a background thread Web Worker (`solver.worker.js`), keeping the browser UI fully responsive.
+5. **Multi-Threaded BFS Solver**: Path searches are handed off to a background thread Web Worker (`solver.worker.ts`), keeping the browser UI fully responsive.
 6. **Timeline History & LocalStorage Sync**: Full Undo/Redo support. All saves, auto-saves, and layouts are synced directly to your browser's client-side `LocalStorage` database (runs serverless).
 7. **Synthesized Retro Audio**: Retro sound effects built natively using the browser's Web Audio API (oscillators) for game actions.
 
@@ -98,21 +98,22 @@ src/
 ├── App.tsx                 # Core application controller & React state machine
 ├── index.css               # Tailwind CSS v4 styling & scrollbars
 ├── main.tsx                # Bootstrap React mounting
-├── solver.js               # Legacy solver logic (BFS, sliding, reachability)
-├── solver.worker.js        # Background worker for non-blocking solver computations
-├── solver.d.ts             # TypeScript module declarations for solver functions
-├── constants.ts            # Official board presets, coordinates, and treasure names
+├── solver.ts               # BFS solver, sliding, scoring, and coop search
+├── solver.worker.ts        # Background worker for non-blocking solver computations
+├── constants.ts            # Board presets, coordinates, and treasure names
 ├── types.ts                # App-wide TypeScript interfaces
 ├── components/             # React view components
-│   ├── Board.tsx           # 9x9 Layout grid (arrows, tiles, reachable overlays)
-│   ├── SidePanel.tsx       # Loose tiles container
-│   ├── Tile.tsx            # Corridor renders, starting colors, and descriptions
+│   ├── board/              # Board, Tile, and snapshot renderers
+│   ├── panels/             # Setup, solver, stats, and side panels
+│   ├── modals/             # Settings, history, scan, and welcome dialogs
 │   └── ui/                 # Accessible Radix primitives and UI shells
-├── hooks/                  # Custom React hooks
-│   ├── useLabyrinthHistory.ts  # Timeline undo/redo snapshot stack
-│   └── useLabyrinthStorage.ts  # Browser LocalStorage persistence
-└── utils/                  # Utility functions
-    └── audio.ts            # Web Audio API retro oscillator sound effects
+├── hooks/                  # Custom React hooks for game, history, storage, and solver
+├── lib/                    # Board scanner, solver adapter, and shared helpers
+├── data/                   # Tile-template atlas configuration
+└── utils/                  # Audio, safe storage, and SVG helpers
+
+ios/                        # SwiftUI companion app
+docs/                       # Architecture notes, changelog, and planning docs
 ```
 
 ---

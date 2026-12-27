@@ -48,7 +48,9 @@ export function useSolverWorker({
   const workerRef = useRef<Worker | null>(null);
   const latestRequestIdRef = useRef(0);
   const showToastRef = useRef(showToast);
-  showToastRef.current = showToast;
+  useEffect(() => {
+    showToastRef.current = showToast;
+  }, [showToast]);
   const [workerReady, setWorkerReady] = useState(false);
 
   const hoveredSolution =
@@ -126,7 +128,9 @@ export function useSolverWorker({
   const spareShape = spareTile.shape;
   const spareTreasureId = spareTile.treasure?.id ?? null;
   const spareTileRef = useRef(spareTile);
-  spareTileRef.current = spareTile;
+  useEffect(() => {
+    spareTileRef.current = spareTile;
+  }, [spareTile]);
 
   // Solver re-run on board/pawn/hand changes. Spare rotation is omitted because
   // the solver already searches every legal rotation of the spare tile.

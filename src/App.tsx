@@ -215,19 +215,20 @@ export default function App() {
   const transitionTimeoutRef = useRef<NodeJS.Timeout | null>(null);
 
   const handleHoverHistory = useCallback((idx: number | null) => {
-    setHoveredHistoryIndex((prev) => (prev === idx ? prev : idx));
-  }, []);
-
-  useEffect(() => {
+    if (hoveredHistoryIndex === idx) return;
+    setHoveredHistoryIndex(idx);
     setBoardOpacity(0.6);
     if (transitionTimeoutRef.current) clearTimeout(transitionTimeoutRef.current);
     transitionTimeoutRef.current = setTimeout(() => {
       setBoardOpacity(1);
     }, 150);
+  }, [hoveredHistoryIndex]);
+
+  useEffect(() => {
     return () => {
       if (transitionTimeoutRef.current) clearTimeout(transitionTimeoutRef.current);
     };
-  }, [hoveredHistoryIndex]);
+  }, []);
 
   // ── Autoplay & animation settings ──────────────────────────────────────────────
   const [autoPlayPaused, setAutoPlayPaused] = useState(false);

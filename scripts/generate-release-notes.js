@@ -133,7 +133,7 @@ async function generateReleaseNotes() {
     if (subject.startsWith('chore: bump version to')) {
       return;
     }
-    const isBreaking = subject.includes('!') || body.includes('BREAKING CHANGE');
+    const isBreaking = /^[a-z]+(\(.*\))?!:/i.test(subject) || body.includes('BREAKING CHANGE');
     const formattedCommit = `- ${subject}`;
     
     if (isBreaking) {
@@ -229,20 +229,19 @@ async function generateReleaseNotes() {
   
   // App Description
   md += `## ℹ️ About Labyrinth Game Solver\n\n`;
-  md += `**Labyrinth Game Solver** is a cross-platform desktop application designed to solve configurations of the classic board game **Ravensburger Labyrinth**. The application helps users design board layouts, set up player pawns and target cards, and utilizes an optimized Breadth-First Search (BFS) solver to compute the shortest path of moves (tile shifts and pawn steps) required to collect target cards.\n\n`;
+  md += `**Labyrinth Game Solver** is a web application designed to solve configurations of the classic board game **Ravensburger Labyrinth**. The application helps users design board layouts, set up player pawns and target cards, and utilizes an optimized Breadth-First Search (BFS) solver to compute the shortest path of moves (tile shifts and pawn steps) required to collect target cards.\n\n`;
   
   md += `### 🌟 Key Features\n`;
-  md += `- **Intuitive Drag-and-Drop Editor**: Build board configurations easily. Drag movable tiles from a side panel, drop them on the grid, and click to rotate. The app enforces strict game board setup constraints (12 movable corner tiles, 12 movable straight tiles, 9 movable T-junction tiles, and exactly 1 spare tile).\n`;
+  md += `- **Intuitive Drag-and-Drop Editor**: Build board configurations easily. Drag movable tiles from a side panel, drop them on the grid, and click to rotate. The app uses a 34-tile movable pool (15 corners, 12 straights, 7 T-junctions) and requires exactly 1 spare tile.\n`;
   md += `- **Accurate Official Board Game Layouts**: Swapped diagonal corner colors to exactly match the board game: **Red (Top-Left)** is diagonal to **Blue (Bottom-Right)**, and **Yellow (Top-Right)** is diagonal to **Green (Bottom-Left)**. Fixed tiles are locked, and exact board treasures are displayed.\n`;
-  md += `- **Multi-Threaded BFS Solver**: Computes path combinations on a separate background Web Worker (\`solver.worker.js\`), keeping the Electron UI fluid and responsive even during complex, high-depth searches.\n`;
+  md += `- **Multi-Threaded BFS Solver**: Computes path combinations on a separate background Web Worker (\`solver.worker.ts\`), keeping the UI fluid and responsive even during complex, high-depth searches.\n`;
   md += `- **Interactive Path Overlays**: Shows visual indicators on the 7x7 board for reachable cells, invalid shift arrow moves (restricting immediate opposite slidebacks), and overlays the gold path of the suggested move.\n`;
   md += `- **Retro Synthesized Sounds**: Retro sound effects built natively using Web Audio API oscillators to provide feedback on tile rotation, grid sliding, pawn hops, and successful target card capture.\n`;
   md += `- **Timeline History & Persistence**: Support for complete Undo/Redo history states and automatic local storage synchronization to seamlessly resume setup or gameplay sessions.\n\n`;
   
-  md += `### 📦 Installation\n`;
-  md += `- **macOS**: Download \`Labyrinth-Game-Solver-<version>-arm64.dmg\`, open it, and drag the app to your Applications folder.\n`;
-  md += `- **Windows**: Run the \`Labyrinth-Game-Solver Setup <version>.exe\` installer.\n\n`;
-  md += `*Note: The desktop app includes automatic background updates on startup using electron-updater. Please keep the update metadata files (.yml and .blockmap) uploaded to ensure auto-update continues to work smoothly.*`;
+  md += `### Play Online\n`;
+  md += `- Open the GitHub Pages build: [https://jleshnick.github.io/Labyrinth-Game-Solver/](https://jleshnick.github.io/Labyrinth-Game-Solver/)\n`;
+  md += `- An iOS companion app lives in the \`ios/\` directory.\n`;
   
   fs.writeFileSync('release_notes.md', md);
   console.log('[Release Notes] Successfully generated release_notes.md');
